@@ -344,10 +344,8 @@ final class Backend(
       StdLib.hasReceiver(stringTypeId)(funSig) && StdLibFunctions.stringFuncRedirectFor(funSig).isEmpty
         || StdLib.hasReceiver(arrayTypeId)(funSig)
     val funDesc = mkFunDesc(funSig, extractParams = if isStaticFunc then _.paramsInclThis else _.paramsWithoutThis)
-    var flags = funSig.visibility match {
-      case FuncVisibility.Private => ClassFile.ACC_PRIVATE
-      case FuncVisibility.Public => ClassFile.ACC_PUBLIC
-    }
+    // methods are public so that closures can access them
+    var flags = ClassFile.ACC_PUBLIC
     if (funSig.overridability == Overridability.Abstract) {
       flags |= ClassFile.ACC_ABSTRACT
     }
