@@ -122,6 +122,16 @@ class String : Indexable {
         return substring(startIdx, endIdx + 1)
     }
 
+    fun filter(pred: (Char) -> Boolean): String {
+        var result = ""
+        for (c in this) {
+            if (pred(c)) {
+                result ++= str(c)
+            }
+        }
+        return result
+    }
+
     private fun isBlankChar(c: Char): Boolean =
         c == ' ' || c == '\t'
     
