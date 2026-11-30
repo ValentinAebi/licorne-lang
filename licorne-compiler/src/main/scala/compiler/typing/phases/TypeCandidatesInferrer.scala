@@ -1,7 +1,7 @@
 package compiler.typing.phases
 
 import compiler.identifiers.{ItId, NormalFunOrVarId, TypeIdentifier}
-import compiler.irs.ircorne.Formulas.{Formula, IdValue}
+import compiler.irs.ircorne.Formulas.{Equality, Formula, IdValue, IntConst, LogicalNot}
 import compiler.irs.ircorne.{Formulas, IRcorne}
 import compiler.irs.ircorne.IRcorne.*
 import compiler.lang.Types.*
@@ -125,7 +125,10 @@ final class TypeCandidatesInferrer(
     case Add(assigned, lhs, rhs) => setIntAndDoubleAsCandidates(lhs, rhs)
     case Sub(assigned, lhs, rhs) => setIntAndDoubleAsCandidates(lhs, rhs)
     case Mul(assigned, lhs, rhs) => setIntAndDoubleAsCandidates(lhs, rhs)
-    case Div(assigned, lhs, rhs) => setIntAndDoubleAsCandidates(lhs, rhs)
+    case Div(assigned, lhs, rhs) =>
+      setIntAndDoubleAsCandidates(lhs)
+      typeCandidatesStore.offerCandidate(rhs, RefinedType(IntType, LogicalNot(Equality(globalValsCtx.itValue, IntConst(0)))))
+      typeCandidatesStore.offerCandidate(rhs, DoubleType)
     case Rem(assigned, lhs, rhs) => setIntAndDoubleAsCandidates(lhs, rhs)
     case LogicNeg(assigned, operand) => ()
     case And(assigned, lhs, rhs) => ()

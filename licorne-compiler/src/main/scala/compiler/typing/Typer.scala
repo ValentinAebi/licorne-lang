@@ -891,8 +891,11 @@ final class Typer(
       isDivOperator && subtypingCtx.isSubtype(lhsType, IntType)(using CheckOnly) && subtypingCtx.isSubtype(rhsType, IntType)(using CheckOnly)
         && !solver.canDisprove(Equality(rhs, IntConst(0)))
     if (mayBeDivByZero) {
-      val rhsDescr = proxyStore.developNearest(rhs).toString
-      er.reportError(s"I cannot prove that right-hand side $rhsDescr of operator '$op' cannot be zero", posOpt)
+      val rhsDescr = proxyStore.developNearest(rhs) match {
+        case _: IntermediateIdValue => ""
+        case f => s" $f"
+      }
+      er.reportError(s"I cannot prove that right-hand side$rhsDescr of operator '$op' cannot be zero", posOpt)
     }
     absIntFunc(forceRange(lhsType.withTypeVarsExpanded), forceRange(rhsType.withTypeVarsExpanded)) match {
       case Some(tpe) => tpe
