@@ -253,6 +253,10 @@ final class Typer(
           er.warn(s"loop cannot exit, if this is intended please make it explicit by using '${BoolConst(true)}' as the loop condition", loop.getPosition)
         }
         applyBranchInfo(currScope, infoIfCondFalse ++ BranchingInfo.ofAssumptions(closedFormsAssumptions), checkDeadCode = false)
+        if (proxyStore.developNearest(condVal) == BoolConst(true)) {
+          currScope.markHasExited()
+          currScope.insertInstrDuringTraversal(Unreachable())
+        }
 
       case disjunction@Disjunction(condVal, thenBr, elseBr, variables) =>
         val condType = currScope.computeCurrentType(condVal, disjunction.getPosition)
