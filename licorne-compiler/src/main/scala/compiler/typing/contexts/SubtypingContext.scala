@@ -3,7 +3,7 @@ package compiler.typing.contexts
 import compiler.datastructures.Graph
 import compiler.identifiers.TypeIdentifier
 import compiler.irs.ircorne.Formulas
-import compiler.irs.ircorne.Formulas.{BoolConst, Formula, IntConst, IntermediateIdValue}
+import compiler.irs.ircorne.Formulas.{BoolConst, CharConst, Formula, IntConst, IntermediateIdValue}
 import compiler.irs.ircorne.IRcorne.Scope
 import compiler.lang.Types.*
 import compiler.lang.Types.PrimitiveType.*
@@ -358,7 +358,7 @@ final class SubtypingContext(
     lazy val superTDev = developTypeDepsForErrorMsg(superT.withTypeVarsExpanded, unstabilityCollector)
 
     def toStringAlongSubT(f: Formula): String = f match {
-      case f: IntConst => f.toString
+      case f: (IntConst | CharConst) => f.toString
       case f => s"$f : $subTDev"
     }
 

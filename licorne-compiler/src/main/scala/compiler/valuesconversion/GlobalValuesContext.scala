@@ -6,6 +6,7 @@ import compiler.irs.ircorne.IRcorne.Scope
 import compiler.lang.Types.TypeVariable
 import compiler.reporting.Position
 import compiler.valproxies.ProxyStore
+import compiler.valuesconversion.GlobalValuesContext._itValueStatic
 
 import scala.collection.mutable
 
@@ -25,6 +26,7 @@ final class GlobalValuesContext(val proxyStore: ProxyStore) extends ValuesContex
     idValue == unitVal || idValue == nullVal
   
   val itValue: NamedIdValue = globalScope.newUninterpretedConst("it", None)
+  _itValueStatic = Some(itValue)
 
   def resolveObject(objectId: TypeIdentifier, posOpt: Option[Position]): UninterpretedConstIdValue = {
     idToObjName.getOrElseUpdate(objectId, {
@@ -54,4 +56,15 @@ final class GlobalValuesContext(val proxyStore: ProxyStore) extends ValuesContex
 
   override private[valuesconversion] def queryLocal(id: FunOrVarId): Option[ValuesContext.LocalInfo] = None
 
+}
+
+object GlobalValuesContext {
+
+  private var _itValueStatic: Option[NamedIdValue] = None
+
+  /**
+   * UNSAFE: use only when absolutely needed, e.g. in toString methods that cannot take the GlobalValuesContext as an implicit argument
+   */
+  def itValueStatic: Option[NamedIdValue] = _itValueStatic
+  
 }

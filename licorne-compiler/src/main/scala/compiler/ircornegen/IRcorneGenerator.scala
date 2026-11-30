@@ -12,7 +12,7 @@ import compiler.lang
 import compiler.lang.*
 import compiler.lang.Field.{ReassignableField, StableField}
 import compiler.lang.Types.*
-import compiler.lang.Types.PrimitiveType.{BooleanType, UnitType}
+import compiler.lang.Types.PrimitiveType.{BooleanType, NothingType, UnitType}
 import compiler.pipeline.CompilationStep.IRcorneGeneration
 import compiler.pipeline.{CompilationStep, CompilerStep}
 import compiler.program.Program
@@ -21,13 +21,13 @@ import compiler.reasoning.VariableEvolution
 import compiler.reporting.Errors.{Err, ErrorReporter, Warning}
 import compiler.reporting.Position
 import compiler.stdlib.StdLib
-import compiler.stdlib.StdLib.{anyObjType, anyObjTypeId}
+import compiler.stdlib.StdLib.anyObjType
 import compiler.typing.TypeCandidatesStore
 import compiler.typing.contexts.TypeParamsContext.processTypeParamsAccumulating
 import compiler.typing.contexts.{TypeParamsContext, TypeVariablesContext}
-import compiler.util.{SeqSet, mapVals}
+import compiler.util.{SeqSet, asIterableOfType, filterIsInstance, mapVals}
 import compiler.valproxies.ProxyStore
-import compiler.valuesconversion.LocalValuesContext
+import compiler.valuesconversion.{GlobalValuesContext, LocalValuesContext}
 import compiler.valuesconversion.LocalValuesContext.{KnownAndInitialized, KnownButUninitialized}
 
 import java.nio.file.Path
@@ -50,12 +50,14 @@ final class IRcorneGenerator(
 
   override def apply(input: (List[Asts.Source], PackagesInfo)): Program = {
     val (sources, packagesInfo) = input
+    val programBuilder = Program.Builder(er, proxyStore)
 
     given List[Asts.Source] = sources
 
     given PackagesInfo = packagesInfo
 
-    val programBuilder = Program.Builder(er, proxyStore)
+    given GlobalValuesContext = programBuilder.globalValuesContext
+
     val globalScope = programBuilder.globalValuesContext.globalScope
     val allFunctionsB = SeqMap.newBuilder[(TypeIdentifier, FunctionDescriptor), Function]
     val allFieldsInitB = Map.newBuilder[TypeIdentifier, Map[FunOrVarId, (Iterable[RealInstr], IdValue)]]
@@ -599,7 +601,7 @@ final class IRcorneGenerator(
                                 functionsProviderIncompleteSig: RuntimeTypeSignature,
                                 globalScope: Scope,
                                 allFunctionsB: SeqMapBuilder[(TypeIdentifier, FunctionDescriptor), IRcorne.Function]
-                              )(using currImplicitFields: collection.Map[FunOrVarId, ConstructorParam], outerTypeParamsCtx: TypeParamsContext, importsCtx: ImportsContext): mutable.SeqMap[FunctionDescriptor, (FunctionSignature, IRcorne.Function)] = {
+                              )(using currImplicitFields: collection.Map[FunOrVarId, ConstructorParam], outerTypeParamsCtx: TypeParamsContext, importsCtx: ImportsContext, globalValsCtx: GlobalValuesContext): mutable.SeqMap[FunctionDescriptor, (FunctionSignature, IRcorne.Function)] = {
     val functions = mutable.LinkedHashMap.empty[FunctionDescriptor, (FunctionSignature, IRcorne.Function)]
     val functionOverloads = mutable.Map.empty[(FunOrVarId, Int), FunctionSignature]
     for (funDef <- functionsProvider.functions) {
@@ -722,12 +724,12 @@ final class IRcorneGenerator(
     resultB.result()
   }
 
-  private def convertTypeTypeParam(typeParam: Asts.TypeParamWithVariance, scope: Scope)(using collection.Map[FunOrVarId, ConstructorParam], TypeParamsContext, FunctionInfo, ImportsContext): TypeTypeParamInfo = {
+  private def convertTypeTypeParam(typeParam: Asts.TypeParamWithVariance, scope: Scope)(using collection.Map[FunOrVarId, ConstructorParam], TypeParamsContext, FunctionInfo, ImportsContext, GlobalValuesContext): TypeTypeParamInfo = {
     val Asts.TypeParamWithVariance(tParamName, variance, upperBoundOpt, lowerBoundOpt) = typeParam
     TypeTypeParamInfo(TypeIdentifier(List.empty, tParamName), variance, upperBoundOpt.map(mkType(_, scope)), lowerBoundOpt.map(mkType(_, scope)))
   }
 
-  private def convertFunTypeParam(typeParam: Asts.TypeParamWithoutVariance, scope: Scope)(using collection.Map[FunOrVarId, ConstructorParam], TypeParamsContext, FunctionInfo, ImportsContext): FunctionTypeParamInfo = {
+  private def convertFunTypeParam(typeParam: Asts.TypeParamWithoutVariance, scope: Scope)(using collection.Map[FunOrVarId, ConstructorParam], TypeParamsContext, FunctionInfo, ImportsContext, GlobalValuesContext): FunctionTypeParamInfo = {
     val Asts.TypeParamWithoutVariance(tParamName, upperBoundOpt, lowerBoundOpt) = typeParam
     FunctionTypeParamInfo(TypeIdentifier(List.empty, tParamName), upperBoundOpt.map(mkType(_, scope)), lowerBoundOpt.map(mkType(_, scope)))
   }
@@ -738,7 +740,7 @@ final class IRcorneGenerator(
                               bodyOpt: Option[Asts.Block],
                               funSigScope: Scope,
                               posOpt: Option[Position]
-                            )(using currImplicitFields: collection.Map[FunOrVarId, ConstructorParam], importsCtx: ImportsContext, typeParamsCtx: TypeParamsContext): IRcorne.Function = bodyOpt match {
+                            )(using currImplicitFields: collection.Map[FunOrVarId, ConstructorParam], importsCtx: ImportsContext, typeParamsCtx: TypeParamsContext, globalValsCtx: GlobalValuesContext): IRcorne.Function = bodyOpt match {
     case Some(body) =>
       val funScope = Scope.nestedInside(funSigScope, body)
       for (stat <- body.stats) {
@@ -751,7 +753,7 @@ final class IRcorneGenerator(
 
   private def generateIR(stat: Asts.Statement, currScope: Scope, newScopeIfBlock: Boolean)
                         (using currItVal: CurrentItVal, currImplicitFields: collection.Map[FunOrVarId, ConstructorParam], returnCollector: ReturnCollector, currFuncInfo: FunctionInfo,
-                         importsCtx: ImportsContext, typeParamsCtx: TypeParamsContext): Unit = {
+                         importsCtx: ImportsContext, typeParamsCtx: TypeParamsContext, globalValsCtx: GlobalValuesContext): Unit = {
     currScope.getLocalValuesContextUnsafe.reportHasExitedIfNeeded(er, stat.getPosition)
     if (currScope.getLocalValuesContextUnsafe.hasExited) {
       currScope.saveInstr(Unreachable(), stat)
@@ -943,7 +945,9 @@ final class IRcorneGenerator(
                               resultVal: IdValue,
                               expr: Asts.Expr,
                               currScope: Scope
-                            )(using ifGenMode: IfGenerationMode, returnCollector: ReturnCollector, currItVal: CurrentItVal, currImplicitFields: collection.Map[FunOrVarId, ConstructorParam], typeParamsCtx: TypeParamsContext, functionInfo: FunctionInfo, importsCtx: ImportsContext): Option[Formula] = {
+                            )(using ifGenMode: IfGenerationMode, returnCollector: ReturnCollector, currItVal: CurrentItVal,
+                              currImplicitFields: collection.Map[FunOrVarId, ConstructorParam], typeParamsCtx: TypeParamsContext,
+                              functionInfo: FunctionInfo, importsCtx: ImportsContext, globalValsCtx: GlobalValuesContext): Option[Formula] = {
 
     def recurseOnDesugared(desugaredExpr: Asts.Expr): Option[Formula] =
       generateIRExpr(resultVal, desugaredExpr.withDesugaringSource(expr), currScope)
@@ -1317,7 +1321,7 @@ final class IRcorneGenerator(
   }
 
   private def generateFormula(expr: Expr, currScope: Scope, positionDescr: String, allowWrappedInstr: Boolean = false)
-                             (using currItVal: CurrentItVal, currImplicitFields: collection.Map[FunOrVarId, ConstructorParam], importsCtx: ImportsContext, typeParamsCtx: TypeParamsContext, funInfo: FunctionInfo): Option[Formula] = {
+                             (using currItVal: CurrentItVal, currImplicitFields: collection.Map[FunOrVarId, ConstructorParam], importsCtx: ImportsContext, typeParamsCtx: TypeParamsContext, funInfo: FunctionInfo, globalValsCtx: GlobalValuesContext): Option[Formula] = {
 
     given IfGenerationMode = IfGenerationMode.RequireElseBranch
 
@@ -1517,7 +1521,7 @@ final class IRcorneGenerator(
     }
   }
 
-  private def mkType(typeTree: Asts.TypeTree, scope: Scope)(using currImplicitFields: collection.Map[FunOrVarId, ConstructorParam], typeParamsCtx: TypeParamsContext, funInfo: FunctionInfo, importsCtx: ImportsContext): Type = typeTree match {
+  private def mkType(typeTree: Asts.TypeTree, scope: Scope)(using currImplicitFields: collection.Map[FunOrVarId, ConstructorParam], typeParamsCtx: TypeParamsContext, funInfo: FunctionInfo, importsCtx: ImportsContext, globalValsCtx: GlobalValuesContext): Type = typeTree match {
     case Asts.PrimitiveTypeTree(primitiveType) => primitiveType
     case namedTypeTree: Asts.NamedTypeTree => mkNamedType(namedTypeTree, scope)
     case Asts.ClosureTypeTree(paramTypes, resultType, enforcedPure) =>
@@ -1536,6 +1540,15 @@ final class IRcorneGenerator(
           if upperIncluded then ub else ub - 1
         }
       )
+    case setTypeTree@Asts.SetTypeTree(elemTrees) =>
+      val elems = elemTrees.map(generateFormula(_, scope, "set type element")(using None))
+      elems.asIterableOfType[Some[ConstFormula]] match {
+        case Some(elems) => RefinedType.ofSet(elems.map(_.value))
+        case None => elems.filterIsInstance[Some[ConstFormula]].headOption match {
+          case Some(Some(const)) => Types.baseTypeOfLiteral(const)
+          case _ => NothingType
+        }
+      }
     case Asts.NullableTypeTree(wrappedType) =>
       NullableType(mkType(wrappedType, scope))
     case Asts.UnionTypeTree(types) =>
@@ -1551,7 +1564,7 @@ final class IRcorneGenerator(
       }
   }
 
-  private def mkNamedType(namedTypeTree: Asts.NamedTypeTree, scope: Scope)(using currImplicitFields: collection.Map[FunOrVarId, ConstructorParam], typeParamsCtx: TypeParamsContext, funInfo: FunctionInfo, importsCtx: ImportsContext): NamedType = namedTypeTree match {
+  private def mkNamedType(namedTypeTree: Asts.NamedTypeTree, scope: Scope)(using currImplicitFields: collection.Map[FunOrVarId, ConstructorParam], typeParamsCtx: TypeParamsContext, funInfo: FunctionInfo, importsCtx: ImportsContext, globalValsCtx: GlobalValuesContext): NamedType = namedTypeTree match {
     case Asts.NamedTypeTree(rawTId@TypeIdentifier(Nil, typeName, false), typeParams, params) =>
       typeParamsCtx.resolve(rawTId) match {
         case Some(tpe) => NamedType(rawTId, List.empty, List.empty)

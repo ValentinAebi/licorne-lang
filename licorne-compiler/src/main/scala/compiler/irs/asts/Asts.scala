@@ -5,8 +5,6 @@ import compiler.lang.*
 import compiler.lang.Types.PrimitiveType
 import compiler.reporting.Position
 
-import scala.annotation.internal.Body
-
 
 object Asts {
 
@@ -508,6 +506,10 @@ object Asts {
 
   final case class IntRangeTypeTree(lowerBoundOpt: Option[Expr], upperBoundOpt: Option[Expr], upperIncluded: Boolean) extends TypeTree {
     override def children: List[Ast] = lowerBoundOpt.toList ++ upperBoundOpt
+  }
+  
+  final case class SetTypeTree(elems: List[Expr]) extends TypeTree {
+    override def children: List[Ast] = elems
   }
 
   final case class NullableTypeTree(wrappedType: TypeTree) extends TypeTree {

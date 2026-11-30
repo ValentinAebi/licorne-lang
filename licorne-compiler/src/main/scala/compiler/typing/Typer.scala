@@ -278,13 +278,30 @@ final class Typer(
                 case Some(ternaryType: TernaryType)
                   if solver.canProveEquivalence(ternaryType.cond, condVal)
                     && subtypingCtx.isSubtype(afterThenVal, afterThenValType, ternaryType.left, thenBr)
-                    && subtypingCtx.isSubtype(afterElseVal, afterElseValType, ternaryType.right, elseBr) => ternaryType
+                    && subtypingCtx.isSubtype(afterElseVal, afterElseValType, ternaryType.right, elseBr)
+                => ternaryType
                 case _ =>
-                  val selectedCandidateTypeOpt =
-                    candidates.find(candType => subtypingCtx.isSubtype(afterThenVal, afterThenValType, candType, thenBr) && subtypingCtx.isSubtype(afterElseVal, afterElseValType, candType, elseBr))
-                  val forwardCandidateType = meetJoin.computeJoinUsingVals(afterThenVal -> afterThenValType, afterElseVal -> afterElseValType)
-                  selectedCandidateTypeOpt.filterNot(subtypingCtx.isSubtype(forwardCandidateType, _))
-                    .getOrElse(forwardCandidateType)
+                  val itVal = globalValuesCtx.itValue
+                  ((dealiasingCtx.dealiasType(afterThenValType), dealiasingCtx.dealiasType(afterElseValType)) match {
+                    case (afterThenRefType: RefinedType, afterElseRefType: RefinedType) =>
+                      (afterThenRefType.asSetType(itVal), afterElseRefType.asSetType(itVal)) match {
+                        case (Some(thenSet), Some(elseSet))
+                          if candidates.map(dealiasingCtx.dealiasType(_)).findInstance[RefinedType] { cand =>
+                            cand.asSetType(itVal).exists { candSet =>
+                              Set.from(thenSet ++ elseSet).subsetOf(candSet.toSet)
+                            }
+                          }.isDefined
+                        => Some(RefinedType.ofSet(thenSet ++ elseSet))
+                        case _ => None
+                      }
+                    case _ => None
+                  }) getOrElse {
+                    val selectedCandidateTypeOpt =
+                      candidates.find(candType => subtypingCtx.isSubtype(afterThenVal, afterThenValType, candType, thenBr) && subtypingCtx.isSubtype(afterElseVal, afterElseValType, candType, elseBr))
+                    val forwardCandidateType = meetJoin.computeJoinUsingVals(afterThenVal -> afterThenValType, afterElseVal -> afterElseValType)
+                    selectedCandidateTypeOpt.filterNot(subtypingCtx.isSubtype(forwardCandidateType, _))
+                      .getOrElse(forwardCandidateType)
+                  }
               }
             }
           }
@@ -328,8 +345,9 @@ final class Typer(
         saveEquality(assigned, src)
 
       case AssignIntConst(assigned, src) =>
-        currScope.saveType(assigned, applyCandidateIfTernary(assigned, IntRangeType.singletonInt(src)))
-        saveEquality(assigned, IntConst(src))
+        val cst = IntConst(src)
+        currScope.saveType(assigned, applyTernariesAndSetCandidates(assigned, cst, IntRangeType.singletonInt(src)))
+        saveEquality(assigned, cst)
 
       case AssignDoubleConst(assigned, src) =>
         currScope.saveType(assigned, applyCandidateIfTernary(assigned, DoubleType))
@@ -340,12 +358,14 @@ final class Typer(
         saveEquality(assigned, BoolConst(src))
 
       case AssignCharConst(assigned, src) =>
-        currScope.saveType(assigned, applyCandidateIfTernary(assigned, IntRangeType.singletonChar(src)))
-        saveEquality(assigned, CharConst(src))
+        val cst = CharConst(src)
+        currScope.saveType(assigned, applyTernariesAndSetCandidates(assigned, cst, IntRangeType.singletonChar(src)))
+        saveEquality(assigned, cst)
 
       case AssignStringConst(assigned, src) =>
-        currScope.saveType(assigned, applyCandidateIfTernary(assigned, mkTypeForStringLit(src)))
-        saveEquality(assigned, StringConst(src))
+        val cst = StringConst(src)
+        currScope.saveType(assigned, applyTernariesAndSetCandidates(assigned, cst, mkTypeForStringLit(src)))
+        saveEquality(assigned, cst)
 
       case mkArrayLit@MkArrayLiteral(assigned, elements) =>
         val types = elements.map(currScope.computeCurrentType(_, mkArrayLit.getPosition))
@@ -692,11 +712,23 @@ final class Typer(
     }
   }
 
+  private def applyTernariesAndSetCandidates(assigned: IdValue, srcVal: ConstFormula, regularType: Type)(using TypeParamsContext): Type =
+    applyCandidateIfTernary(assigned, applyCandidateIfMatchingSet(assigned, srcVal, regularType))
+
   private def applyCandidateIfTernary(assigned: IdValue, regularType: Type)(using TypeParamsContext): Type =
     typeCandidatesStore.getCandidates(assigned).find(_.isInstanceOf[TernaryType]) match {
       case Some(tCand: TernaryType) if subtypingCtx.isSubtype(regularType, tCand)(using CheckOnly) => tCand
       case _ => regularType
     }
+
+  private def applyCandidateIfMatchingSet(assigned: IdValue, srcVal: ConstFormula, regularType: Type): Type = {
+    val itVal = globalValuesCtx.itValue
+    val dealiasedCandidates = typeCandidatesStore.getCandidates(assigned).map(dealiasingCtx.dealiasType(_))
+    dealiasedCandidates.findInstance[RefinedType](_.asSetType(itVal).exists(_.toSet.contains(srcVal))) match {
+      case Some(_) => RefinedType.ofSet(List(srcVal))
+      case None => regularType
+    }
+  }
 
   private def tryToApplyCandidates(srcVal: IdValue, regularType: Type, currScope: Scope, posOpt: Option[Position])(using TypeParamsContext): Type = {
     val validatedCandidates = typeCandidatesStore.getCandidates(srcVal).toList.filter(subtypingCtx.canProveHasType(srcVal, regularType, _, currScope))

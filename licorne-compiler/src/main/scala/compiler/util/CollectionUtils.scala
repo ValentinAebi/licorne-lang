@@ -20,6 +20,9 @@ extension [T](iterable: Iterable[T]) def asIterableOfType[U <: T : ClassTag]: Op
   Some(resultB.result())
 }
 
+extension [T : ClassTag](iterable: Iterable[Option[T]]) def flattenIfAllDefined: Option[Iterable[T]] =
+  iterable.asIterableOfType[Some[T]].map(_.map(_.value))
+
 extension [T](iterable: Iterable[T]) def filterIsInstance[U : ClassTag]: Iterable[U] =
   iterable.flatMap {
     case u: U => Some(u)

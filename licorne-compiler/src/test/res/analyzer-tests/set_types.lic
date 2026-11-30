@@ -1,0 +1,15 @@
+
+typealias YesOrNo = {"yes","no"}
+
+object Test {
+
+    fun foo() {
+        convertYesOrNo('y')
+        convertYesOrNo('x')     //> E : first argument of call to convertYesOrNo: expected {'y','n'}, found 'x'
+    }
+
+    private fun convertYesOrNo(yn: {'y','n'}): YesOrNo =
+        if (yn == 'y') "yes"
+        else if (yn == 'n') "no"
+
+}

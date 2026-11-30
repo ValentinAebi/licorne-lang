@@ -367,6 +367,8 @@ final class Parser(er: ErrorReporter) extends CompilerStep[(List[PositionedToken
     case lowOpt ^: Some(ltOpt ^: ub) => IntRangeTypeTree(lowOpt, Some(ub), upperIncluded = ltOpt.isEmpty)
     case lowOpt ^: None => IntRangeTypeTree(lowOpt, None, upperIncluded = false)
   }
+  
+  private lazy val setTypeTree = openBrace ::: repeatWithSepNonZero(literalValue, comma) ::: closeBrace map (SetTypeTree(_))
 
   private lazy val typeTree = withDescription("a type") {
     recursive(unionTypeTree)
@@ -410,7 +412,7 @@ final class Parser(er: ErrorReporter) extends CompilerStep[(List[PositionedToken
 
   private lazy val typeTreeWithoutPredOrQMark: P[TypeTree] = withDescription("a base type") {
     recursive {
-      nominalTypeTree OR intRangeTypeTree OR parenthesizedOrClosureTypeTree
+      nominalTypeTree OR intRangeTypeTree OR setTypeTree OR parenthesizedOrClosureTypeTree
     }
   }
 

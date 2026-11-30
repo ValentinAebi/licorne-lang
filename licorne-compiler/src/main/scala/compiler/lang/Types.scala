@@ -1,6 +1,6 @@
 package compiler.lang
 
-import compiler.identifiers.{FunOrVarId, Identifier, ItId, TypeIdentifier}
+import compiler.identifiers.{Identifier, ItId, TypeIdentifier}
 import compiler.irs.ircorne.Formulas.*
 import compiler.irs.ircorne.IRcorne.Scope
 import compiler.lang.Types.PrimitiveType.*
@@ -8,14 +8,14 @@ import compiler.reasoning.{Solver, TypeSimplifier}
 import compiler.reporting.Position
 import compiler.stdlib.StdLib
 import compiler.typing.contexts.{DealiasingContext, ResolutionContext, SubtypingContext, TypeParamsContext}
-import compiler.util.SeqSet
+import compiler.util.{SeqSet, asIterableOfType}
 import compiler.valproxies.ProxyStore
 import compiler.valuesconversion.GlobalValuesContext
 
 import java.util.concurrent.atomic.AtomicLong
 import scala.collection
-import scala.util.boundary
 import scala.collection.mutable
+import scala.util.boundary
 
 
 object Types {
@@ -196,8 +196,45 @@ object Types {
     }
 
     def predicateAsSetOfConjuncts: SeqSet[Formula] = SeqSet(predicate.splitConjuncts)
+    
+    def asSetType(itVal: IdValue): Option[Iterable[ConstFormula]] = {
+      predicate.splitDisjuncts.map {
+        case Equality(`itVal`, cst: ConstFormula) => Some(cst)
+        case Equality(cst: ConstFormula, `itVal`) => Some(cst)
+        case _ => None
+      }.asIterableOfType[Some[ConstFormula]].map { values =>
+        values.map(_.value)
+      }
+    }
 
-    override def toString: String = s"$baseType ${Keyword.With} $predicate"
+    override def toString: String = {
+
+      def defaultToString = s"$baseType ${Keyword.With} $predicate"
+
+      GlobalValuesContext.itValueStatic match {
+        case Some(itVal) =>
+          asSetType(itVal) match {
+            case Some(constants) => constants.mkString("{", ",", "}")
+            case None => defaultToString
+          }
+        case None => defaultToString
+      }
+    }
+  }
+
+  object RefinedType {
+
+    def ofSet(elems: Iterable[ConstFormula])(using globalValsCtx: GlobalValuesContext): Type = {
+      val itVal = globalValsCtx.itValue
+      elems match {
+        case Nil => NothingType
+        case firstElem :: _ =>
+          val baseType = baseTypeOfLiteral(firstElem)
+          val pred = elems.map(Equality(itVal, _)).reduceLeft[Formula](LogicalOr(_, _))
+          RefinedType(baseType, pred)
+      }
+    }
+
   }
 
   final case class IntRangeType(lowerBoundOpt: Option[Formula], upperBoundOpt: Option[Formula]) extends Type {
@@ -412,6 +449,16 @@ object Types {
   def isExtreme(tpe: Type): Boolean = tpe match {
     case NothingType | UnitType | AnyType | NullableType(AnyType) | NullType => true
     case _ => false
+  }
+
+  def baseTypeOfLiteral(firstElem: ConstFormula): Type = {
+    firstElem match {
+      case IntConst(value) => IntType
+      case DoubleConst(value) => DoubleType
+      case BoolConst(value) => BooleanType
+      case CharConst(value) => StdLib.charType
+      case StringConst(value) => StdLib.stringType
+    }
   }
 
   def unifyTypes(candidate: Type, shape: Type)
