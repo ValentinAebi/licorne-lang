@@ -3,7 +3,6 @@ package compiler.typing
 import compiler.datastructures.Graph
 import compiler.ircornegen.FormulasCompilation.{ResolTargetsHandlingMode, convertFormulaToIR}
 import compiler.identifiers.*
-import compiler.irs.asts.Asts.MissingElse
 import compiler.irs.ircorne.*
 import compiler.irs.ircorne.Formulas.*
 import compiler.irs.ircorne.FormulasDsl.-
@@ -85,7 +84,7 @@ final class Typer(
           val instr = instrIter.next()
           instr match {
             case Return(retVal) if !scope.hasNonNothingTypeFor(retVal) => ()
-            case AssignVal(_, src) if src == globalValuesCtx.unitVal && instr.getAstNodeOpt.exists(_.traverseDesugaringSources.exists(_.isInstanceOf[MissingElse])) => ()
+            case AssignVal(_, src) if src == globalValuesCtx.unitVal => ()
             case _ =>
               scope.reportHasExitedIfNeeded(er, instr.getPosition)
           }
