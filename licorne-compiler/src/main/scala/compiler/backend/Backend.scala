@@ -1223,6 +1223,8 @@ final class Backend(
       cb.i2d()
     } else if (dstKind == TypeKind.INT && srcKind == TypeKind.DOUBLE) {
       cb.d2i()
+    } else if (srcKind == TypeKind.INT && dstKind == TypeKind.CHAR) {
+      cb.i2c()
     } else if (srcDesc.isPrimitive && !dstDesc.isPrimitive) {
       val srcBoxedDesc = boxDesc(srcDesc)
       cb.invokestatic(srcBoxedDesc, "valueOf", MethodTypeDesc.of(srcBoxedDesc, srcDesc))
