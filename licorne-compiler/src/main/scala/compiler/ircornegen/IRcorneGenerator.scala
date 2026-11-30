@@ -818,10 +818,15 @@ final class IRcorneGenerator(
           reportError(s"illegal reassignment of value $lhsLocalId", assig.getPosition)
         }
         val typeAnnotOpt = typeAnnotTreeOpt.map(mkType(_, currScope))
-        val newValue =
-          if varIsReassignable
-          then currScope.newVar(lhsLocalId, currScope.getLocalValuesContextUnsafe.valueOf(lhsLocalId).declOpt, None, assig.getPosition)
-          else currScope.newVal(lhsLocalId, assig.getPosition)
+        val newValue = {
+          if varIsReassignable then currScope.getLocalValuesContextUnsafe.valueOf(lhsLocalId) match {
+            case vqr@KnownAndInitialized(preVal, defScope, reassigPermission, typeAnnotOpt) =>
+              defScope.newVar(lhsLocalId, vqr.declOpt, None, assig.getPosition)
+            case vqr@KnownButUninitialized(_, defScope, reassigPermission, typeAnnotOpt) =>
+              defScope.newVar(lhsLocalId, vqr.declOpt, None, assig.getPosition)
+            case _ => currScope.newVar(lhsLocalId, currScope.getLocalValuesContextUnsafe.valueOf(lhsLocalId).declOpt, None, assig.getPosition)
+          } else currScope.newVal(lhsLocalId, assig.getPosition)
+        }
         generateIRExpr(newValue, rhsTree, currScope)(using IfGenerationMode.RequireElseBranch)
         generateTypeCheckForAnnotIfAny(newValue, typeAnnotOpt, currScope, assig)
         currScope.getLocalValuesContextUnsafe.valueOf(lhsLocalId) match {
