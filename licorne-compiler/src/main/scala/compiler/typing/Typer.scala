@@ -324,7 +324,7 @@ final class Typer(
         saveEquality(assigned, src)
 
       case AssignIntConst(assigned, src) =>
-        currScope.saveType(assigned, applyCandidateIfTernary(assigned, IntRangeType.singleton(src)))
+        currScope.saveType(assigned, applyCandidateIfTernary(assigned, IntRangeType.singletonInt(src)))
         saveEquality(assigned, IntConst(src))
 
       case AssignDoubleConst(assigned, src) =>
@@ -332,11 +332,11 @@ final class Typer(
         saveEquality(assigned, DoubleConst(src))
 
       case AssignBoolConst(assigned, src) =>
-        currScope.saveType(assigned, BooleanType)
+        currScope.saveType(assigned, applyCandidateIfTernary(assigned, BooleanType))
         saveEquality(assigned, BoolConst(src))
 
       case AssignCharConst(assigned, src) =>
-        currScope.saveType(assigned, StdLib.charType)
+        currScope.saveType(assigned, applyCandidateIfTernary(assigned, IntRangeType.singletonChar(src)))
         saveEquality(assigned, CharConst(src))
 
       case AssignStringConst(assigned, src) =>
@@ -711,10 +711,10 @@ final class Typer(
     val tpe = currScope.smartcastFor(formula).getOrElse {
       val rawType = formula match {
         case value: IdValue => currScope.computeCurrentType(value, posOpt)
-        case IntConst(value) => IntType
+        case IntConst(value) => IntRangeType.singletonInt(value)
         case DoubleConst(value) => DoubleType
         case BoolConst(value) => BooleanType
-        case CharConst(value) => StdLib.charType
+        case CharConst(value) => IntRangeType.singletonChar(value)
         case StringConst(value) => mkTypeForStringLit(value)
         case sel@Select(owner, field) if field.isResolved =>
           field.getInstantiatedTypeUnsafe
@@ -966,7 +966,7 @@ final class Typer(
     case tpe@IntRangeType(lbOpt, ubOpt) =>
       val lbOk = lbOpt.forall(checkIntRangeBound(_, "lower", currScope, posOpt))
       val ubOk = ubOpt.forall(checkIntRangeBound(_, "upper", currScope, posOpt))
-      if lbOk && ubOk then tpe else IntType
+      if lbOk && ubOk then tpe else tpe.baseType
     case tpe@NullableType(nullatedTypeRaw) =>
       val nullatedTypeInst = instantiateType(nullatedTypeRaw, ambientVarianceOpt, currScope, posOpt)
       nullatedTypeInst match {

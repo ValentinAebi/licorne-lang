@@ -181,9 +181,9 @@ final class TypeSimplifier(subtypingCtx: SubtypingContext, solver: Solver, deali
         case rawRefRes => rawRefRes
       }
 
-    case IntRangeType(lowerBoundOpt, upperBoundOpt) =>
+    case rng@IntRangeType(lowerBoundOpt, upperBoundOpt) =>
       (lowerBoundOpt.map(simplifyNumeric), upperBoundOpt.map(simplifyNumeric)) match {
-        case (None, None) => IntType
+        case (None, None) => rng.baseType
         case (Some(lb), Some(ub)) if solver.checkSat() && solver.canProveLt(ub, lb) => NothingType
         case (lb, ub) => IntRangeType(lb, ub)
       }

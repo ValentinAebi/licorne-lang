@@ -2,7 +2,7 @@ package compiler.typing
 
 import compiler.irs.ircorne.Formulas.IdValue
 import compiler.lang.Types
-import compiler.lang.Types.Type
+import compiler.lang.Types.{RefinedType, Type}
 import compiler.typing.contexts.SubtypingContext.SubtypeCheckingMode
 import compiler.typing.contexts.{ResolutionContext, SubtypingContext, TypeParamsContext}
 import compiler.valproxies.ProxyStore
@@ -25,17 +25,31 @@ final class TypeCandidatesStore {
     if (uniqueCandidates.contains(idVal)) {
       return
     }
+    // always add the stronger predicates first, so that the typer tries them first
     val devType = tpe.withDependenciesTransformed(proxyStore.developNearest(_))
     val candidatesList = candidates.getOrElseUpdate(idVal, mutable.LinkedHashSet.empty)
     candidatesList.filterInPlace(!subtypingCtx.isSubtype(tpe, _)(using SubtypeCheckingMode.CheckOnly))
     devType match {
       case Types.NullableType(nullatedType) =>
         candidatesList.add(nullatedType)
+      case Types.RefinedType(baseType, predicate) =>
+        val disjuncts = predicate.splitDisjuncts
+        if (disjuncts.size >= 2) {
+          for (disjunct <- disjuncts) {
+            candidatesList.add(RefinedType(baseType, disjunct))
+          }
+        }
       case _ => ()
     }
     candidatesList.add(devType)
     devType match {
-      case Types.RefinedType(baseType, predicate) =>
+      case devType@Types.RefinedType(baseType, predicate) =>
+        val conjuncts = predicate.splitConjuncts
+        if (conjuncts.size >= 2) {
+          for (conjunct <- conjuncts) {
+            candidatesList.add(RefinedType(baseType, conjunct))
+          }
+        }
         candidatesList.add(baseType)
       case _ => ()
     }

@@ -184,8 +184,8 @@ object Types {
             (base, mergedPred)
           case range: IntRangeType =>
             range.boundsAsPredicate(globalValsCtx.itValue) match {
-              case BoolConst(true) => (IntType, predicate)
-              case boundsPred => (IntType, LogicalAnd(boundsPred, predicate))
+              case BoolConst(true) => (range.baseType, predicate)
+              case boundsPred => (range.baseType, LogicalAnd(boundsPred, predicate))
             }
           case _ => (baseType, predicate)
         }
@@ -204,8 +204,10 @@ object Types {
     override def formulaDependencies: List[Formula] = lowerBoundOpt.toList ++ upperBoundOpt
     
     def isCharRange: Boolean = lowerBoundOpt.exists(_.isInstanceOf[CharConst]) || upperBoundOpt.exists(_.isInstanceOf[CharConst])
+    
+    def baseType: Type = if isCharRange then StdLib.charType else IntType
 
-    override def baseTypeAssumingNoAlias: Type = if isCharRange then StdLib.charType else IntType
+    override def baseTypeAssumingNoAlias: Type = baseType
 
     override def children: List[Type] = List.empty
 
@@ -250,8 +252,11 @@ object Types {
     def singleton(elem: Formula): IntRangeType =
       IntRangeType(Some(elem), Some(elem))
 
-    def singleton(elem: Int): IntRangeType =
+    def singletonInt(elem: Int): IntRangeType =
       singleton(IntConst(elem))
+      
+    def singletonChar(elem: Char): IntRangeType =
+      singleton(CharConst(elem))
 
     def ofLowerBound(lb: Formula): IntRangeType =
       IntRangeType(Some(lb), None)
@@ -328,7 +333,7 @@ object Types {
       actualTypeOptBackingField = Some(tpe match {
         case NamedType(StdLib.stringLTypeId, Nil, List(_)) => StdLib.stringType
         case tpe if ignoreRefinementOnResolve => tpe.baseTypeAssumingNoAlias
-        case IntRangeType(Some(lb), Some(ub)) if lb == ub => IntType
+        case rng@IntRangeType(Some(lb), Some(ub)) if lb == ub => rng.baseType
         case tpe => tpe
       })
     }

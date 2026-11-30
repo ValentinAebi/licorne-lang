@@ -14,7 +14,7 @@ object Erasure {
       NamedType(StdLib.arrayTypeId, List(getRuntimeType(elemType.withTypeVarsExpanded)), List.empty)
     case NamedType(tid, tArgs, args) => NamedType(tid, tArgs.map(getRuntimeType), List.empty)
     case tv: TypeVariable => getRuntimeType(tv.upperBoundOpt.getOrElse(NullableType(AnyType)))
-    case _: IntRangeType => IntType
+    case rng: IntRangeType => rng.baseType
     case RefinedType(baseType, predicate) => getRuntimeType(baseType)
     case NullableType(nullatedType) => NullableType(getRuntimeType(nullatedType))
     case UnionType(types) => UnionType(types.map(getRuntimeType))

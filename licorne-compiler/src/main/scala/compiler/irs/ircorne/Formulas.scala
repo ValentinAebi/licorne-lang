@@ -323,6 +323,11 @@ object Formulas {
     case formula => List(formula)
   }
 
+  extension (formula: Formula) def splitDisjuncts: List[Formula] = formula match {
+    case LogicalOr(lhs, rhs) => lhs.splitDisjuncts ++ rhs.splitDisjuncts
+    case formula => List(formula)
+  }
+
   extension (formula: Formula) def idValsDependencies: Set[IdValue] = {
     val deps = Set.newBuilder[IdValue]
     formula.traversePreOrder {
