@@ -257,7 +257,7 @@ final class IRcornePrinter(
       case AssignBoolConst(assigned, src) =>
         pps.add(s"BOOLC ${maybeTyped(assigned, scope)} := $src")
       case AssignCharConst(assigned, src) =>
-        pps.add(s"CHARC ${maybeTyped(assigned, scope)} := $src")
+        pps.add(s"CHARC ${maybeTyped(assigned, scope)} := '$src'")
       case AssignStringConst(assigned, src) =>
         pps.add(s"STRINGC ${maybeTyped(assigned, scope)} := \"${src.replace("\n", "\\n").replace("\t", "\\t")}\"")
       case MkArrayLiteral(assigned, elements) =>
