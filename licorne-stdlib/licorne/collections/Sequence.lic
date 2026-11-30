@@ -2,10 +2,10 @@ package licorne.collections
 
 interface Sequence[out T] : Collection[T] {
 
-    fun indexOf[U super T](u: U): [0..]?
+    fun indexOf(o: Any?): [0..]?
 
-    open fun contains[U super T](u: U): Boolean =
-        indexOf(u) != null
+    open fun contains(o: Any?): Boolean =
+        indexOf(o) != null
 
     fun map[U](f: (T) -> U): Sequence[U]
 
