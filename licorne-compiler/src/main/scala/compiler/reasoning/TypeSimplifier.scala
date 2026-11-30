@@ -32,6 +32,7 @@ final class TypeSimplifier(subtypingCtx: SubtypingContext, solver: Solver, deali
   def simplifyType(tpe: Type)(using TypeParamsContext): Type = tpe.withTypeVarsExpanded match {
     case primitiveType: PrimitiveType => primitiveType
     case NamedType(typeName, typeArgs, args) =>
+      // FIXME might be unsound if typeArgs are not covariant (as simplifyType can widen the types)
       NamedType(typeName, typeArgs.map(simplifyType), args.map(simplifyFormula))
     case ClosureType(params, result, enforcedPure) => ClosureType(params.map(simplifyType), simplifyType(result), enforcedPure)
     case variable: TypeVariable => variable

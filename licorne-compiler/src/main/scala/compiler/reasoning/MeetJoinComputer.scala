@@ -119,6 +119,8 @@ final class MeetJoinComputer(
                 case AnyType =>
                   boundary.break(AnyType)
                 case NothingType => ()
+                case StdLib.charType =>
+                  otherTypes.addOne(tpe)
                 case namedType: NamedType =>
                   namedTypes.addOne(namedType)
                 case closureType: ClosureType =>
@@ -145,6 +147,10 @@ final class MeetJoinComputer(
                 predicates.addOne(refType.predicateAsSetOfConjuncts)
               }
 
+              if (otherTypes.exists(_.baseTypeAssumingNoAlias == IntType)) {
+                otherTypes.remove(StdLib.charType)
+              }
+
               val unrefinedJoin = {
                 if otherTypes.nonEmpty && (namedTypes.nonEmpty || closureTypes.nonEmpty) then AnyType
                 else if otherTypes.size == 1 then otherTypes.head
@@ -155,8 +161,9 @@ final class MeetJoinComputer(
                 }
                 else AnyType
               }
-
-              simplifier.simplifyType(RefinedType(unrefinedJoin, joinPredicates(predicates)))
+              
+              val refType = RefinedType(unrefinedJoin, joinPredicates(predicates))
+              simplifier.simplifyType(refType)
             }
           }
       }
