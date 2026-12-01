@@ -2,7 +2,10 @@ package licorne.core
 
 object Integer {
 
-    fun parseInt(s: NonEmptyString): Int? {
+    fun parseInt(s: String): Int? {
+        if (s.size() == 0) {
+            return null
+        }
         var result = 0
         for (c in s) {
             if !('0' <= c && c <= '9') {
