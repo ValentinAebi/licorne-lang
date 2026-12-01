@@ -7,14 +7,20 @@ object Integer {
             return null
         }
         var result = 0
+        var isFirst = true
+        var negative = false
         for (c in s) {
-            if !('0' <= c && c <= '9') {
+            if (isFirst && c == '-') {
+                negative = true
+            } else if ('0' <= c && c <= '9') {
+                result *= 10
+                result += c - '0'
+            } else {
                 return null
             }
-            result *= 10
-            result += c - '0'
+            isFirst = false
         }
-        return result
+        return if (negative) -result else result
     }
 
 }
