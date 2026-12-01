@@ -36,6 +36,10 @@ final class Parser(er: ErrorReporter) extends CompilerStep[(List[PositionedToken
     case KeywordToken(keyword) if keywords.contains(keyword) => keyword
   }
 
+  private def kwPos(keywords: Keyword*) = treeParserPositioned(keywords.toList.map(kw => s"'${kw.str}'")) {
+    case KeywordToken(keyword) if keywords.contains(keyword) => keyword
+  }
+
   private val lowName = treeParser(List("an identifier starting with a lowercase")) {
     case FirstLowercaseIdentifierToken(strValue) => strValue
   }
@@ -585,12 +589,12 @@ final class Parser(er: ErrorReporter) extends CompilerStep[(List[PositionedToken
         maybeWithTypeAnnot(typeAnnotOpt) {
           val beginning = directArgsOpt match {
             case Some(typeArgsOpt ^: args) =>
-              Call(atExpr, typeArgsOpt.getOrElse(List.empty), args)
+              Call(atExpr, typeArgsOpt.getOrElse(List.empty), args).setPosition(atExpr.getPosition)
             case None => atExpr
           }
           selects.foldLeft(beginning) {
             case (rec, id ^: None) => Select(rec, id)
-            case (rec, id ^: Some(typeArgsOpt ^: args)) => Call(Select(rec, id), typeArgsOpt.getOrElse(List.empty), args)
+            case (rec, id ^: Some(typeArgsOpt ^: args)) => Call(Select(rec, id).setPosition(atExpr.getPosition), typeArgsOpt.getOrElse(List.empty), args)
           }
         }
     }
@@ -652,10 +656,10 @@ final class Parser(er: ErrorReporter) extends CompilerStep[(List[PositionedToken
 
   private lazy val ifExpression = withDescription(s"an $If expression") {
     recursive {
-      kw(If).ignored ::: controlFlowCondition ::: ifBranch ::: opt(kw(Else).ignored ::: ifBranch) map {
-        case cond ^: thenBr ^: elseBrOpt =>
+      kwPos(If) ::: controlFlowCondition ::: ifBranch ::: opt(kw(Else).ignored ::: ifBranch) map {
+        case (_, ifKwPos) ^: cond ^: thenBr ^: elseBrOpt =>
           val missingElse = MissingElse()
-          val ifExpr = IfExpr(cond, thenBr, elseBrOpt.getOrElse(missingElse))
+          val ifExpr = IfExpr(cond, thenBr, elseBrOpt.getOrElse(missingElse)).setPosition(ifKwPos)
           missingElse.withDesugaringSource(ifExpr)
           ifExpr
       }
