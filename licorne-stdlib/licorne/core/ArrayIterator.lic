@@ -1,22 +1,17 @@
 package licorne.core
 
 private(licorne) class ArrayIterator[T](val array: Array[T], val limit: Pos(array) = array.size()) : Iterator[T] {
-    var idx: Idx(array) = 0
-    var terminated = limit == 0
+    var idx: Pos(array) = 0
 
-    fun hasNext(): Boolean = !terminated
+    fun hasNext(): Boolean = idx < limit
 
     fun next(): T {
-        if (terminated) {
+        val currIdx = this.idx
+        if (currIdx >= limit) {
             panic "Iterator: no next element"
         }
-        val elem = array.get(idx)
-        val currIdx = this.idx
-        if (currIdx + 1 < limit) {
-            idx = currIdx + 1
-        } else {
-            terminated = true
-        }
+        val elem = array.get(currIdx)
+        idx = currIdx + 1
         return elem
     }
     

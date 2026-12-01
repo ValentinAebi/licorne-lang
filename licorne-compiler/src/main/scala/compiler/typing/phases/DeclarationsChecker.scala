@@ -71,22 +71,24 @@ final class DeclarationsChecker(
       for {
         (tid, constructorFields) <- programNew.fieldInitializers
         tSig <- resolCtx.resolveTypeSigAs[UserInstantiableTypeSig](tid)
-        tpCtx <- Some(TypeParamsContext(tSig.typeParams))
-        (fieldId, (fieldInitInstructions, fieldInitVal)) <- constructorFields
       } {
-        given TypeParamsContext = tpCtx
+        given tpCtx: TypeParamsContext = TypeParamsContext(tSig.typeParams)
 
-        for (instr <- fieldInitInstructions) {
-          typer.typeInstr(instr, tSig.sigScope, BranchingInfo.empty)
-        }
-        val fieldType = tSig.constructorParams.get(fieldId).orElse(tSig.encapsulatedFields.get(fieldId)).get.tpe
-        val initializerType = tSig.sigScope.getCurrentTypeOf(fieldInitVal)(using proxyStore, simplifier)
-        val isSubtype = subtypingCtx.enforceIsSubtype(fieldInitVal, initializerType, fieldType,
-          s"initializer of field $fieldId has type $initializerType, which does not conform to its declared type $fieldType", tSig.sigScope, tSig.declPosOpt)(using summon[TypeParamsContext], typer)
-        tSig.encapsulatedFields.get(fieldId).foreach { encapsulatedField =>
-          if (!fieldType.isInstanceOf[TypeVariable] && isSubtype && !subtypingCtx.isSubtype(fieldType, initializerType)(using ResolveTypeVars) && encapsulatedField.isStable) {
-            val fieldPos = fieldInitInstructions.headOption.flatMap(_.getPosition).orElse(tSig.declPosOpt)
-            er.warn(s"type annotation $fieldType on field $fieldId hides its actual type $initializerType (inferred from the initializer), which might cause type checking errors at field use sites", fieldPos)
+        solver.onNewFrame {
+          for ((fieldId, (fieldInitInstructions, fieldInitVal)) <- constructorFields) {
+            for (instr <- fieldInitInstructions) {
+              typer.typeInstr(instr, tSig.sigScope, BranchingInfo.empty)
+            }
+            val fieldType = tSig.constructorParams.get(fieldId).orElse(tSig.encapsulatedFields.get(fieldId)).get.tpe
+            val initializerType = tSig.sigScope.getCurrentTypeOf(fieldInitVal)(using proxyStore, simplifier)
+            val isSubtype = subtypingCtx.enforceIsSubtype(fieldInitVal, initializerType, fieldType,
+              s"initializer of field $fieldId has type $initializerType, which does not conform to its declared type $fieldType", tSig.sigScope, tSig.declPosOpt)(using summon[TypeParamsContext], typer)
+            tSig.encapsulatedFields.get(fieldId).foreach { encapsulatedField =>
+              if (!fieldType.isInstanceOf[TypeVariable] && isSubtype && !subtypingCtx.isSubtype(fieldType, initializerType)(using ResolveTypeVars) && encapsulatedField.isStable) {
+                val fieldPos = fieldInitInstructions.headOption.flatMap(_.getPosition).orElse(tSig.declPosOpt)
+                er.warn(s"type annotation $fieldType on field $fieldId hides its actual type $initializerType (inferred from the initializer), which might cause type checking errors at field use sites", fieldPos)
+              }
+            }
           }
         }
       }

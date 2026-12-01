@@ -1,22 +1,17 @@
 package licorne.core
 
 class StringIterator(val s: String) : Iterator[Char] {
-    var idx: Idx(s) = 0
-    var terminated = false
+    var idx: Pos(s) = 0
 
-    fun hasNext(): Boolean = !terminated
+    fun hasNext(): Boolean = idx < s.size()
 
     fun next(): Char {
-        if (terminated) {
+        val currIdx = this.idx
+        if (currIdx == s.size()) {
             panic "Iterator: no next element"
         }
-        val c = s.get(idx)
-        val currIdx = this.idx
-        if (currIdx + 1 < s.size()) {
-            idx = currIdx + 1
-        } else {
-            terminated = true
-        }
+        val c = s.get(currIdx)
+        idx = currIdx + 1
         return c
     }
 

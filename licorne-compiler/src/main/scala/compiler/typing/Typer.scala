@@ -1183,7 +1183,7 @@ final class Typer(
     if isSynthetic then funSig else checkingAllTypeVarsResolved(funSig)
   }
 
-  def typeTypeAliasSig(typealiasSig: TypeAliasSignature): TypeAliasSignature = {
+  def typeTypeAliasSig(typealiasSig: TypeAliasSignature): TypeAliasSignature = solver.onNewFrame {
     val TypeAliasSignature(id, typeParamsRaw, paramsRaw, rhsRaw, visibility, isOpaque, sigScope, declPosOpt) = typealiasSig
 
     checkTypeParamsAreDistinct(typeParamsRaw, declPosOpt)
@@ -1206,7 +1206,7 @@ final class Typer(
     }
   }
 
-  def typeInterfaceSig(interfaceSig: InterfaceSignature): InterfaceSignature = {
+  def typeInterfaceSig(interfaceSig: InterfaceSignature): InterfaceSignature = solver.onNewFrame {
     val InterfaceSignature(id, typeParamsRaw, functionsRaw, directSupertypesRaw, visibility, sigScope, declPosOpt) = interfaceSig
 
     checkTypeParamsAreDistinct(typeParamsRaw, declPosOpt)
@@ -1223,7 +1223,7 @@ final class Typer(
     }
   }
 
-  def typeClassSig(classSig: ClassSignature): ClassSignature = {
+  def typeClassSig(classSig: ClassSignature): ClassSignature = solver.onNewFrame {
     val ClassSignature(id, typeParamsRaw, constructorParamsRaw, encapsulatedFieldsRaw, functionsRaw, directSupertypesRaw, visibility, sigScope, declPosOpt) = classSig
 
     checkTypeParamsAreDistinct(typeParamsRaw, declPosOpt)
@@ -1242,7 +1242,7 @@ final class Typer(
     }
   }
 
-  def typeObjectSig(objSig: ObjectSignature): ObjectSignature = {
+  def typeObjectSig(objSig: ObjectSignature): ObjectSignature = solver.onNewFrame {
     val ObjectSignature(id, functionsRaw, directSupertypesRaw, visibility, sigScope, declPosOpt) = objSig
 
     val functionsInst = for (funId, funSig) <- functionsRaw yield {
@@ -1254,7 +1254,7 @@ final class Typer(
     }
   }
 
-  def typeSealedInterfaceSig(sealedInterfaceSig: SealedInterfaceSignature): SealedInterfaceSignature = {
+  def typeSealedInterfaceSig(sealedInterfaceSig: SealedInterfaceSignature): SealedInterfaceSignature = solver.onNewFrame {
     val SealedInterfaceSignature(id, typeParamsRaw, functionsRaw, directSupertypesRaw, directSubtypes, visibility, sigScope, declPosOpt) = sealedInterfaceSig
 
     checkTypeParamsAreDistinct(typeParamsRaw, declPosOpt)
@@ -1271,7 +1271,7 @@ final class Typer(
     }
   }
 
-  def typeDataclassSig(dataclassSig: DataclassSignature): DataclassSignature = {
+  def typeDataclassSig(dataclassSig: DataclassSignature): DataclassSignature = solver.onNewFrame {
     val DataclassSignature(id, typeParamsRaw, fieldsRaw, functionsRaw, directSupertypesRaw, visibility, sigScope, declPosOpt) = dataclassSig
 
     checkTypeParamsAreDistinct(typeParamsRaw, declPosOpt)

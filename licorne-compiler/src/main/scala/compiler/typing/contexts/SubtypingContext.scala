@@ -232,8 +232,9 @@ final class SubtypingContext(
     for (t <- knownType.breakdownIfIntersection) {
       val tRefined = dealiasingCtx.dealiasType(t.withTypeVarsExpanded, dealiasOpaque = true).withTypeVarsExpanded.asRefinedType
       solver.takeType(subject, tRefined)
-      typer.typeFormula(tRefined.predicate, scope, None, suspendReporting = true)
+      sendCtxInfoToSolver(List(tRefined.predicate), scope)
     }
+    sendCtxInfoToSolver(targetType.formulaDependencies, scope)
     dealiasingCtx.dealiasType(targetType.withTypeVarsExpanded, dealiasOpaque = true).withTypeVarsExpanded match {
       case IntRangeType(lowerBoundOpt, upperBoundOpt) =>
         // pass the types of all subformulas of the predicate to the solver
@@ -271,6 +272,33 @@ final class SubtypingContext(
       case IntersectionType(types) =>
         types.forall(canProveHasType(subject, knownType, _, scope))
       case _ => false
+    }
+  }
+
+  private def sendCtxInfoToSolver(formulas: Iterable[Formula], scope: Scope)(using tpCtx: TypeParamsContext, typer: Typer, dealiasingCtx: DealiasingContext): Unit = {
+    val formulasWorklist = mutable.Queue.empty[Formula]
+    val alreadyAddedFormulas = mutable.Set.empty[Formula]
+
+    def pushFormula(f: Formula): Unit = {
+      if (alreadyAddedFormulas.add(f)) {
+        formulasWorklist.enqueue(f)
+      }
+    }
+
+    for (f <- formulas) {
+      f.traversePreOrder { sf =>
+        pushFormula(sf)
+      }
+    }
+    while (formulasWorklist.nonEmpty) {
+      val f = formulasWorklist.dequeue()
+      val tpe = typer.typeFormula(f, scope, None, suspendReporting = true)
+      solver.takeType(f, tpe)
+      for (dep <- tpe.formulaDependencies) {
+        dep.traversePreOrder { sf =>
+          pushFormula(sf)
+        }
+      }
     }
   }
 

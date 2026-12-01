@@ -3,6 +3,7 @@ package licorne.core
 
 typealias ArrayL[T](len: Cnt) = Array[T] with it.size() == len
 typealias ArrayLMin[T](minLen: Cnt) = Array[T] with it.size() >= minLen
+typealias NonEmptyArray[T] = ArrayLMin[T](1)
 
 class Array[T](public size: Cnt, initializer: (Idx(this)) -> T) : Indexed {
 
