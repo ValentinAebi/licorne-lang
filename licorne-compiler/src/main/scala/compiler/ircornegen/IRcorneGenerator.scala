@@ -69,6 +69,14 @@ final class IRcorneGenerator(
       val currentPackagePrefix = src.pkgDeclOpt.map(_.nameParts).getOrElse(List.empty)
       val sealedInterfaceDefs = mutable.ListBuffer.empty[(List[String], Asts.SealedInterfaceDef)]
       val sealedInterfaceSubtypes = mutable.Map.empty[TypeIdentifier, mutable.LinkedHashSet[TypeIdentifier]]
+
+      def registerForSupertypes(typeId: TypeIdentifier, directSupertypeTrees: List[Asts.NamedTypeTree])(using importsCtx: ImportsContext): Unit = {
+        for (superT <- directSupertypeTrees) {
+          val superTId = importsCtx.applyImports(superT.name)
+          sealedInterfaceSubtypes.getOrElseUpdate(superTId, mutable.LinkedHashSet.empty).addOne(typeId)
+        }
+      }
+
       for (df <- src.defs) {
         val typeId = TypeIdentifier(currentPackagePrefix, df.name)
 
@@ -209,7 +217,10 @@ final class IRcorneGenerator(
             programBuilder.saveSignature(classSig, df.getPosition)
 
           case df: Asts.SealedInterfaceDef =>
+            given ImportsContext = createImportsCtx(src, Some(df))
+
             sealedInterfaceDefs.addOne(currentPackagePrefix, df)
+            registerForSupertypes(typeId, df.directSupertypes)
 
           case df@Asts.DataClassDef(_, typeParamTrees, fieldTrees, functionTrees, directSupertypeTrees, visibility) =>
 
@@ -255,10 +266,7 @@ final class IRcorneGenerator(
               proxyStore.saveAccessorProxy(dataclassSig.id, accessorSig.functionName)
             }
             programBuilder.saveSignature(dataclassSig, df.getPosition)
-            for (superT <- directSupertypeTrees) {
-              val superTId = importsCtx.applyImports(superT.name)
-              sealedInterfaceSubtypes.getOrElseUpdate(superTId, mutable.LinkedHashSet.empty).addOne(typeId)
-            }
+            registerForSupertypes(typeId, directSupertypeTrees)
 
           case df@Asts.TypeAliasDef(_, typeParamTrees, paramTrees, rhsTrees, visibility, isOpaque) =>
 
