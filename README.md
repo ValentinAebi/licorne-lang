@@ -1,23 +1,25 @@
 # The Licorne programming language 🦄
 
 Licorne is an experimental programming language exploring refinement types and language-based support for lightweight verification.
-Its syntax is heavily inspired from Kotlin, of which Licorne can be considered a dialect. Beside Kotlin, Licorne draws some inspiration from Scala, which is also the implementation language of the compiler.
+
+**[Language tour](./language-tour.md)**
 
 Some of Licorne's features:
  - Refinement types: `Int with it % 2 == 0`
- - Dependent integer range types, treated as a restricted form of refinement types: `[0 ..< array.length()]`
- - Nullability aware types (non-nullability is partly treated as a refinement): `T?`
+ - Dependent integer range types: `[0 ..< array.length()]`
+ - Nullability aware types: `T?`
  - Function-wide bidirectional type inference (see for instance the `reverse` and `filter` methods in [the OOP lists example](./licorne-compiler/src/test/res/analyzer-tests/lists_oop_style.lic))
  - Smart casts (think of Kotlin's smart casts, but generalized to refinement types)
  - Automated type simplification
- - Constrained generics, with covariance and contravariance: `Foo[out/in TypeParam : UpperBound super LowerBound]` (note that unlike Kotlin, Licorne uses square brackets instead of angle brackets for generics, as it's pretty hard for the parser to distinguish a closing `>` from a `>` arithmetic operator when the last type argument of the list is a refined type)
+ - Constrained generics, with covariance and contravariance: `Foo[out/in TypeParam : UpperBound super LowerBound]`
  - Union and intersection types: `A | B`, `A & B`
- - Explicit method preconditions
 
 
 ## Code examples
 
-Code examples can be found in the test resource directories 
+Example project: [toy calculator](https://github.com/ValentinAebi/licorne-calculator-example)
+
+More code examples can be found in the test resource directories 
 [here (typecheck tests)](licorne-compiler/src/test/res/analyzer-tests) and 
 [here (full compilation tests)](licorne-compiler/src/test/res/execution-tests).
 
@@ -54,4 +56,6 @@ Licorne uses [Z3](https://github.com/z3prover/z3) via the [KSMT](https://github.
 
 "Licorne" stands for "<b>L</b>ightweight <b>I</b>nferen<b>C</b>e <b>O</b>f <b>R</b>efi<b>NE</b>ments", and means "unicorn" in French.
 
-Earlier versions of Licorne were called Rattlesnake and [Grattlesnake](https://github.com/epfl-systemf/grattlesnake-lang), the former being a very simple toy language, and the latter being part of my master's thesis work on gradual object capabilities. They can be found as secondary branches of this repository.
+Licorne evolved from a toy language called Rattlesnake: 
+[[Rattlesnake v0.1](https://github.com/ValentinAebi/licorne-lang/tree/rattlesnake-v0.1)],
+[[Grattlesnake v0.2](https://github.com/epfl-systemf/grattlesnake-lang)].
