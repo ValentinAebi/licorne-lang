@@ -2,16 +2,16 @@
 
 Licorne is an experimental programming language exploring refinement types and language-based support for lightweight verification.
 
-**[Language tour](./language-tour.md)**
+**[Language tour](./language-tour.md) | [Example project](https://github.com/ValentinAebi/licorne-calculator-example)**
 
 Some of Licorne's features:
  - Refinement types: `Int with it % 2 == 0`
  - Dependent integer range types: `[0 ..< array.length()]`
- - Nullability aware types: `T?`
- - Function-wide bidirectional type inference (see for instance the `reverse` and `filter` methods in [the OOP lists example](./licorne-compiler/src/test/res/analyzer-tests/lists_oop_style.lic))
+ - Nullable/non-nullable types
+ - Function-wide bidirectional type inference
  - Smart casts (think of Kotlin's smart casts, but generalized to refinement types)
  - Automated type simplification
- - Constrained generics, with covariance and contravariance: `Foo[out/in TypeParam : UpperBound super LowerBound]`
+ - Constrained generics, with covariance and contravariance
  - Union and intersection types: `A | B`, `A & B`
 
 
@@ -47,7 +47,7 @@ Compiler help command: `java -jar .\licorne-compiler.jar help`
 Licorne uses [Z3](https://github.com/z3prover/z3) via the [KSMT](https://github.com/UnitTestBot/ksmt) API. KSMT bundles Z3 into the compiler jar, so there is no need to install it separately.
 
 
-## Papers
+## Related papers
 
 [Practical range refinement types with inference](https://arxiv.org/abs/2607.00824) (SEFM 2026)
 
@@ -56,6 +56,6 @@ Licorne uses [Z3](https://github.com/z3prover/z3) via the [KSMT](https://github.
 
 "Licorne" stands for "<b>L</b>ightweight <b>I</b>nferen<b>C</b>e <b>O</b>f <b>R</b>efi<b>NE</b>ments", and means "unicorn" in French.
 
-Licorne evolved from a toy language called Rattlesnake: 
-[[Rattlesnake v0.1](https://github.com/ValentinAebi/licorne-lang/tree/rattlesnake-v0.1)],
-[[Grattlesnake v0.2](https://github.com/epfl-systemf/grattlesnake-lang)].
+Licorne evolved from a toy language called Rattlesnake:
+[[Grattlesnake v0.2](https://github.com/epfl-systemf/grattlesnake-lang)],
+[[Rattlesnake v0.1](https://github.com/ValentinAebi/licorne-lang/tree/rattlesnake-v0.1)].
