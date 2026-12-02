@@ -256,7 +256,7 @@ final class Backend(
             generateInstr(instr, cb, instantiatedTypeSig.sigScope)
           }
           val constrParamTypeKind = tConv.kindFor(cp.tpe)
-          cb.loadLocal(constrParamTypeKind, funGenCtx.getSlot(initResVal))
+          cb.loadLocal(constrParamTypeKind, funGenCtx.getOrAllocSlot(tConv.kindFor(cp.tpe), initResVal))
         }
         cb.invokespecial(desc, INIT_NAME, mkConstrDesc(instantiatedTypeSig))
         cb.areturn()
