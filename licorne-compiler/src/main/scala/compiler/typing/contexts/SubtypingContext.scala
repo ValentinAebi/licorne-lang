@@ -139,7 +139,7 @@ final class SubtypingContext(
   }
 
   // TODO memoize? But we need to take smartcasts into account
-  def isSubtype(subT: Type, superT: Type)(using mode: SubtypeCheckingMode, typeParamsCtx: TypeParamsContext): Boolean = (dealiaseAndExpandNullables(subT), dealiaseAndExpandNullables(superT)) match {
+  def isSubtype(subT: Type, superT: Type)(using mode: SubtypeCheckingMode, typeParamsCtx: TypeParamsContext): Boolean = (expandNullables(dealiasingCtx.dealiasType(subT)), expandNullables(dealiasingCtx.dealiasType(superT))) match {
     case (subT, superT) if subT == superT => true
     case (NothingType, _) => true
     case (_, UnionType(types)) if types.contains(AnyType) && types.contains(NullType) => true
@@ -203,13 +203,17 @@ final class SubtypingContext(
       val resultMatches = isSubtype(subResult, superResult)
       purityMatches && paramListSizeMatches && paramsMatch && resultMatches
     case (subT, AnyType) if subT != NullType && !typeParamsCtx.isTypeParam(subT) => true
+    case (subT, superT@NamedType(superTId, Nil, Nil)) if dealiasingCtx.isOpaqueTypeAlias(superTId) =>
+      isSubtype(subT, dealiasingCtx.dealiasType(superT, dealiasOpaque = true))
+    case (subT@NamedType(subTId, Nil, Nil), superT) if dealiasingCtx.isOpaqueTypeAlias(subTId) =>
+      isSubtype(dealiasingCtx.dealiasType(subT, dealiasOpaque = true), superT)
     case (subT, superT) =>
       val subTE = expandIfTypeParam(_.upperBoundOpt)(subT)
       val superTE = expandIfTypeParam(_.lowerBoundOpt)(superT)
       subTE != subT && isSubtype(subTE, superT) || superTE != superT && isSubtype(subT, superTE)
   }
 
-  private def dealiaseAndExpandNullables(tpe: Type): Type = dealiasingCtx.dealiasType(tpe, dealiasOpaque = true) match {
+  private def expandNullables(tpe: Type): Type = tpe match {
     case NullableType(nullatedType) => UnionType(nullatedType, NullType)
     case tpe => tpe
   }
@@ -226,9 +230,9 @@ final class SubtypingContext(
   def canProveHasType(subject: Formula, knownTypeRaw: Type, targetTypeRaw: Type, scope: Scope)
                      (using typeParamsCtx: TypeParamsContext, typer: Typer, dealiasingCtx: DealiasingContext): Boolean = solver.onNewFrame {
     given SubtypeCheckingMode = CheckOnly
-    
-    val knownType = expandIfTypeParam(_.upperBoundOpt)(dealiaseAndExpandNullables(knownTypeRaw))
-    val targetType = expandIfTypeParam(_.lowerBoundOpt)(dealiaseAndExpandNullables(targetTypeRaw))
+
+    val knownType = expandIfTypeParam(_.upperBoundOpt)(expandNullables(dealiasingCtx.dealiasType(knownTypeRaw, dealiasOpaque = true)))
+    val targetType = expandIfTypeParam(_.lowerBoundOpt)(expandNullables(dealiasingCtx.dealiasType(targetTypeRaw, dealiasOpaque = true)))
     for (t <- knownType.breakdownIfIntersection) {
       val tRefined = dealiasingCtx.dealiasType(t.withTypeVarsExpanded, dealiasOpaque = true).withTypeVarsExpanded.asRefinedType
       solver.takeType(subject, tRefined)
@@ -349,7 +353,7 @@ final class SubtypingContext(
 
   def enforceIsSubtype(subT: Type, superT: Type, msg: => String, posOpt: Option[Position])(using TypeParamsContext): Boolean = {
     given SubtypeCheckingMode = ResolveTypeVars
-    
+
     val isSubt = isSubtype(subT, superT)
     if (!isSubt) {
       er.reportError(msg, posOpt)
@@ -359,7 +363,7 @@ final class SubtypingContext(
 
   def enforceIsSubtype(subject: Formula, subT: Type, superT: Type, msg: => String, scope: Scope, posOpt: Option[Position])(using TypeParamsContext, Typer, DealiasingContext): Boolean = {
     given SubtypeCheckingMode = ResolveTypeVars
-    
+
     val isSubT = isSubtype(subject, subT, superT, scope)
     if (!isSubT) {
       er.reportError(msg, posOpt)
@@ -369,7 +373,7 @@ final class SubtypingContext(
 
   def enforceIsSubtypeExpAct(subT: Type, superT: Type, posDescr: String, posOpt: Option[Position])(using TypeParamsContext): Boolean = {
     given SubtypeCheckingMode = ResolveTypeVars
-    
+
     counterExBoxOpt.foreach(_.reinitialize())
     val unstabilityCollector = mutable.LinkedHashSet.empty[Formula]
     lazy val subTDev = developTypeDepsForErrorMsg(subT.withTypeVarsExpanded, unstabilityCollector)
@@ -409,7 +413,7 @@ final class SubtypingContext(
 
   def checkBounds(tParam: TypeParamInfo, tArg: Type)(using TypeParamsContext): Boolean = {
     given SubtypeCheckingMode = CheckOnly
-    
+
     tParam.lowerBoundOpt.forall(lb => isSubtype(lb, tArg))
       && tParam.upperBoundOpt.forall(ub => isSubtype(tArg, ub))
   }

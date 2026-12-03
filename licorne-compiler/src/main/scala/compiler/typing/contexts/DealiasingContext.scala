@@ -26,5 +26,10 @@ final case class DealiasingContext(typeAliases: Map[TypeIdentifier, TypeAliasSig
           case _ => NamedType(typeName, typeArgs, args)
         }
     }
-  
+
+  def isOpaqueTypeAlias(tid: TypeIdentifier): Boolean = typeAliases.get(tid) match {
+    case Some(TypeAliasSignature(id, typeParams, params, rhs, visibility, isOpaque, sigScope, declPosOpt)) => isOpaque
+    case None => false
+  }
+
 }
