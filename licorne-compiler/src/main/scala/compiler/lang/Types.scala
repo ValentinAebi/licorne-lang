@@ -369,7 +369,6 @@ object Types {
     private def setActualType(tpe: Type): Unit = {
       actualTypeOptBackingField = Some(tpe match {
         case NamedType(StdLib.stringLTypeId, Nil, List(_)) => StdLib.stringType
-        case tpe if ignoreRefinementOnResolve => tpe.baseTypeAssumingNoAlias
         case rng@IntRangeType(Some(lb), Some(ub)) if lb == ub => rng.baseType
         case tpe => tpe
       })
@@ -381,7 +380,11 @@ object Types {
 
     override def children: List[Type] = List.empty
 
-    def resolve(tpe: Type): Unit = {
+    def resolve(tpe: Type)(using DealiasingContext): Unit = {
+      resolveNoDealias(maybeKeepOnlyBase(tpe))
+    }
+
+    private def resolveNoDealias(tpe: Type): Unit = {
       if (isResolved) {
         throw IllegalStateException("type variable was already resolved")
       }
@@ -391,12 +394,12 @@ object Types {
       }
     }
 
-    def remapIfNotLocked(tpe: Type): Unit = {
+    def remapIfNotLocked(tpe: Type)(using DealiasingContext): Unit = {
       if (!isResolved) {
         throw IllegalStateException("cannot remap an unresolved type variable")
       }
       if (!lockedFlag) {
-        val actualTpe = goUpPath(tpe)
+        val actualTpe = goUpPath(maybeKeepOnlyBase(tpe))
         if (actualTpe != this) {
           setActualType(actualTpe)
         }
@@ -419,12 +422,15 @@ object Types {
 
     def promoteAnyResolutionCandidate(): Unit = {
       if (!isResolved && !lockedFlag) {
-        resolCandidateOpt.foreach(resolve)
+        resolCandidateOpt.foreach(resolveNoDealias)
       }
     }
 
     override def toString: String =
       if isResolved then actualTypeIfResolved.get.toString else s"?$id"
+
+    private def maybeKeepOnlyBase(tpe: Type)(using dealiasingCtx: DealiasingContext): Type =
+      if ignoreRefinementOnResolve then tpe.baseType else tpe
 
     private def goUpPath(tpe: Type): Type = tpe match {
       case tVar: TypeVariable => tVar.actualTypeOptAccessor match {

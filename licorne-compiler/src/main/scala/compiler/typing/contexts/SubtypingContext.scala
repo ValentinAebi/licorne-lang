@@ -37,9 +37,11 @@ final class SubtypingContext(
                               counterExBoxOpt: Option[CounterexampleBox]
                             )(using CompilationStep) {
 
-  private given GlobalValuesContext = globalValuesContext
+  private given DealiasingContext = dealiasingCtx
 
   private given ResolutionContext = resolutionCtx
+
+  private given GlobalValuesContext = globalValuesContext
 
   import globalValuesContext.itValue
 
@@ -139,7 +141,7 @@ final class SubtypingContext(
   }
 
   // TODO memoize? But we need to take smartcasts into account
-  def isSubtype(subT: Type, superT: Type)(using mode: SubtypeCheckingMode, typeParamsCtx: TypeParamsContext): Boolean = (expandNullables(dealiasingCtx.dealiasType(subT)), expandNullables(dealiasingCtx.dealiasType(superT))) match {
+  def isSubtype(subT: Type, superT: Type)(using mode: SubtypeCheckingMode, typeParamsCtx: TypeParamsContext): Boolean = (expandNullables(subT), expandNullables(superT)) match {
     case (subT, superT) if subT == superT => true
     case (NothingType, _) => true
     case (_, UnionType(types)) if types.contains(AnyType) && types.contains(NullType) => true
@@ -184,6 +186,10 @@ final class SubtypingContext(
       lazy val leftIsSubtype = isSubtype(subT, left)
       lazy val rightIsSubtype = isSubtype(subT, right)
       isLeft && leftIsSubtype || isRight && rightIsSubtype || leftIsSubtype && rightIsSubtype
+    case (subT@NamedType(subTId, _, _), superT) if dealiasingCtx.isNonOpaqueTypeAlias(subTId) =>
+      isSubtype(dealiasingCtx.dealiasTypeShallow(subT), superT)
+    case (subT, superT@NamedType(superTId, _, _)) if dealiasingCtx.isNonOpaqueTypeAlias(superTId) =>
+      isSubtype(subT, dealiasingCtx.dealiasTypeShallow(superT))
     case (subT: RefinedType, superT: RefinedType) =>
       val RefinedType(subBaseType, subPredicate) = subT.flattenedRefinement
       val RefinedType(superBaseType, superPredicate) = superT.flattenedRefinement

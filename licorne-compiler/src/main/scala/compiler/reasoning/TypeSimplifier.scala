@@ -1,6 +1,8 @@
 package compiler.reasoning
 
+import compiler.identifiers.TypeIdentifier
 import compiler.irs.ircorne.Formulas.*
+import compiler.irs.ircorne.InvocationTarget
 import compiler.lang.Types
 import compiler.lang.Types.*
 import compiler.lang.Types.PrimitiveType.{AnyType, DoubleType, IntType, NothingType, NullType}
@@ -163,13 +165,10 @@ final class TypeSimplifier(subtypingCtx: SubtypingContext, solver: Solver, deali
               pred4PartsBeforeReadd
           (if lbOpt.isEmpty && ubOpt.isEmpty then IntType else IntRangeType(lbOpt, ubOpt),
             mkSimplifiedConjunct(pred4PartsAfterReadd))
-        case StdLib.stringType => pred3 match {
-          // String with it.size() == sz  ---> StringL(sz)
-          case Equality(FunCall(globalValuesContext.itValue, invkTarget, Nil, Nil), sizeFormula) if invkTarget.getFunSigOpt.exists(isFunc(stringTypeId, sizeFunId, 0)) =>
-            (NamedType(stringLTypeId, List.empty, List(sizeFormula)), BoolConst(true))
-          case _ => (base3, pred3)
+        case _ => sizeAliasFor(base3, pred3) match {
+          case Some(alias) => (alias, BoolConst(true))
+          case None => (base3, pred3)
         }
-        case _ => (base3, pred3)
       }
 
       // remove useless predicate
@@ -193,6 +192,29 @@ final class TypeSimplifier(subtypingCtx: SubtypingContext, solver: Solver, deali
       simplifyType(nullatedType)
     case NullableType(nullatedType) =>
       NullableType(simplifyType(nullatedType))
+  }
+
+  private def sizeAliasFor(baseType: Type, pred: Formula): Option[NamedType] = {
+
+    extension (invkTarget: InvocationTarget) def matches(owner: TypeIdentifier): Boolean =
+      invkTarget.getFunSigOpt.exists(isFunc(owner, sizeFunId, 0))
+
+    val itVal = globalValuesContext.itValue
+    (baseType, pred) match {
+      case (`stringType`, Equality(FunCall(`itVal`, invkTarget, Nil, Nil), sizeFormula)) if invkTarget.matches(stringTypeId) =>
+        Some(NamedType(stringLTypeId, List.empty, List(sizeFormula)))
+      case (`stringType`, Equality(sizeFormula, FunCall(`itVal`, invkTarget, Nil, Nil))) if invkTarget.matches(stringTypeId) =>
+        Some(NamedType(stringLTypeId, List.empty, List(sizeFormula)))
+      case (`stringType`, LessOrEq(sizeFormula, FunCall(`itVal`, invkTarget, Nil, Nil))) if invkTarget.matches(stringTypeId) =>
+        Some(NamedType(stringLMinTypeId, List.empty, List(sizeFormula)))
+      case (NamedType(`arrayTypeId`, List(elemType), Nil), Equality(FunCall(`itVal`, invkTarget, Nil, Nil), sizeFormula)) if invkTarget.matches(arrayTypeId) =>
+        Some(NamedType(arrayLTypeId, List(elemType), List(sizeFormula)))
+      case (NamedType(`arrayTypeId`, List(elemType), Nil), Equality(sizeFormula, FunCall(`itVal`, invkTarget, Nil, Nil))) if invkTarget.matches(arrayTypeId) =>
+        Some(NamedType(arrayLTypeId, List(elemType), List(sizeFormula)))
+      case (NamedType(`arrayTypeId`, List(elemType), Nil), LessOrEq(sizeFormula, FunCall(`itVal`, invkTarget, Nil, Nil))) if invkTarget.matches(arrayTypeId) =>
+        Some(NamedType(arrayLMinTypeId, List(elemType), List(sizeFormula)))
+      case _ => None
+    }
   }
 
   /**

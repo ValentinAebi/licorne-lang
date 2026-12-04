@@ -63,7 +63,7 @@ object StdLib {
   val stringJavaLastIndexOfFunId: FunOrVarId = NormalFunOrVarId("javaLastIndexOf")
   
   val stringLTypeId: TypeIdentifier = TypeIdentifier(licorneCorePkgPrefix, "StringL")
-  val StringLMinTypeId: TypeIdentifier = TypeIdentifier(licorneCorePkgPrefix, "StringLMin")
+  val stringLMinTypeId: TypeIdentifier = TypeIdentifier(licorneCorePkgPrefix, "StringLMin")
 
   // licorne.core.Strings
   val stringsTypeId: TypeIdentifier = TypeIdentifier(licorneCorePkgPrefix, "Strings")
