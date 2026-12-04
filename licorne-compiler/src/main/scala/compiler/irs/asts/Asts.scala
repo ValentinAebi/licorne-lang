@@ -62,7 +62,7 @@ object Asts {
       partialPreorderWalk(f.andThen(_ => true))
 
     /**
-     * @param f should return `true` iff the walk should go to the current node's children
+     * @param f should return `false` if the current node's children should not be visited
      */
     final def partialPreorderWalk(f: PartialFunction[Ast, Boolean]): Unit =
       preorderWalkImpl(f.lift)

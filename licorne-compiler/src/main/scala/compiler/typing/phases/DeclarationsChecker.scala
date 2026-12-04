@@ -10,7 +10,7 @@ import compiler.reasoning.Solver.TimeoutConfig
 import compiler.reporting.Errors.ErrorReporter
 import compiler.reasoning.{CounterexampleBox, IntHandlingMode, Reasoning}
 import compiler.typing.contexts.SubtypingContext.SubtypeCheckingMode.ResolveTypeVars
-import compiler.typing.{ClosureInfo, ClosuresCollector, HeapVarsTypeStore, SubtypingInfo, TypeCandidatesStore, Typer}
+import compiler.typing.{ClosureInfo, ClosuresCollector, HeapVarsTypeStore, ScopeKind, SubtypingInfo, TypeCandidatesStore, Typer}
 import compiler.typing.contexts.{DealiasingContext, ResolutionContext, SubtypingContext, TypeParamsContext, TypeVariablesContext}
 import compiler.valproxies.{BranchingInfo, ProxyStore}
 import compiler.valuesconversion.GlobalValuesContext
@@ -101,7 +101,7 @@ final class DeclarationsChecker(
           for ((paramVal, paramType) <- closureParams) {
             solver.takeType(paramVal, dealiasingCtx.dealiasType(paramType.withTypeVarsExpanded))
           }
-          closureTyper.typeScopeInstructions(closureBody, branchingInfo)(using typeParamsCtx)
+          closureTyper.typeScopeInstructions(closureBody, branchingInfo, ScopeKind.ClosureBody(closureRetType))(using typeParamsCtx)
           if (!closureRetType.isResolved) {
             er.reportError("I could not infer the return type of the closure", closureBody.getPosition)
           } else if (!closureBody.hasExited && closureRetType.withTypeVarsExpanded == UnitType) {

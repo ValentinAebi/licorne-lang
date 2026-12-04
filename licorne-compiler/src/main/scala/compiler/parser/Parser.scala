@@ -672,7 +672,7 @@ final class Parser(er: ErrorReporter) extends CompilerStep[(List[PositionedToken
   }
 
   private lazy val closureBody: P[Sequence] = statsSeq.map(mkSequence) map {
-    case seq@Sequence(stats, result) if containsReturn(result) => seq
+    case seq@Sequence(stats, result) if containsDirectReturn(result) => seq
     case seq@Sequence(stats, result) => Sequence(stats, ReturnExpr(Some(result)).withDesugaringSource(seq))
   }
 
@@ -696,9 +696,10 @@ final class Parser(er: ErrorReporter) extends CompilerStep[(List[PositionedToken
       Sequence(List.empty, UnitLit().setPosition(parsingIterator.current.position))
   }
 
-  private def containsReturn(ast: Ast): Boolean = boundary {
-    ast.preorderWalk {
+  private def containsDirectReturn(ast: Ast): Boolean = boundary {
+    ast.partialPreorderWalk {
       case _: ReturnExpr => boundary.break(true)
+      case _: ClosureDef => false
     }
     false
   }
