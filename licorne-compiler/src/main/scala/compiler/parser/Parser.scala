@@ -594,7 +594,7 @@ final class Parser(er: ErrorReporter) extends CompilerStep[(List[PositionedToken
           }
           selects.foldLeft(beginning) {
             case (rec, id ^: None) => Select(rec, id)
-            case (rec, id ^: Some(typeArgsOpt ^: args)) => Call(Select(rec, id).setPosition(atExpr.getPosition), typeArgsOpt.getOrElse(List.empty), args)
+            case (rec, id ^: Some(typeArgsOpt ^: args)) => Call(Select(rec, id).setPosition(atExpr.getPosition), typeArgsOpt.getOrElse(List.empty), args).setPosition(rec.getPosition)
           }
         }
     }
