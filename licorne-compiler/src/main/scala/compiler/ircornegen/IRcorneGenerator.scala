@@ -677,15 +677,19 @@ final class IRcorneGenerator(
       val returnCollector = ReturnCollector.freshUniqueCollector
       val function = generateIRFunc(ownerId, funId, funDef.bodyOpt, funSigScope, returnCollector, funDef.getPosition)
       if (funDef.bodyIsPublished && returnCollector.getUniqueRet.isEmpty) {
-        er.reportError(s"method $funId is not suitable for @${Keyword.Public} body", funDef.getPosition)
+        er.reportError(s"method $funId is not suitable for @${Keyword.Public} body, as I was unable to summarize it", funDef.getPosition)
       }
       if (funDef.bodyIsPublished && funDef.overridability == Overridability.Open) {
         er.reportError(s"@${Keyword.Public} is not allowed on ${Keyword.Open} methods", funDef.getPosition)
       }
+      if (funDef.bodyIsPublished && funDef.purity != Purity.Pure) {
+        er.reportError(s"only ${Keyword.Pure} methods can have a @${Keyword.Public} body", funDef.getPosition)
+      }
       val precondFormulaOpt = funDef.optPrecond.flatMap(generateFormula(_, funSigScope, "precondition")(using None))
       val publicBodyOpt = returnCollector.getUniqueRet.filter(_ => funDef.bodyIsPublished)
       val sig = FunctionSignature(ownerId, funId, convertedTypeParams, SeqMap.from(paramsInclThis), precondFormulaOpt, retType,
-        funSigScope, funDef.visibility, funDef.overridability, funDef.purity, publicBodyOpt, funDef.getPosition, isSyntheticAccessor = false)
+        funSigScope, funDef.visibility, funDef.overridability, funDef.purity, publicBodyOpt.filter(_ => funDef.purity == Purity.Pure),
+        funDef.getPosition, isSyntheticAccessor = false)
       val funDescr = sig.descriptor
       val paramsCnt = funDescr.paramsCnt
       functionOverloads.get(funId, paramsCnt) match {
