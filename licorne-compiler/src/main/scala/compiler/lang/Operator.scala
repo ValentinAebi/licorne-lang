@@ -47,6 +47,7 @@ enum Operator(val str: String, val precedenceLevelOpt: Option[Precedence], val i
   case Ampersand extends Operator("&", None)
   case RightArrow extends Operator("->", None)
   case DoubleExclamationMark extends Operator("!!", None)
+  case Arobase extends Operator("@", None)
   
   case PlusEq extends Operator("+=", None)
   case MinusEq extends Operator("-=", None)

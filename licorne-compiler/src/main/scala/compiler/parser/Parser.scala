@@ -95,6 +95,7 @@ final class Parser(er: ErrorReporter) extends CompilerStep[(List[PositionedToken
   private val doubleExclMark = op(DoubleExclamationMark)
   private val verticalBar = op(VerticalBar).ignored
   private val ampersand = op(Ampersand).ignored
+  private val arobase = op(Arobase).ignored
 
   private val unaryOperator = op(Minus, ExclamationMark)
   private val assignmentOperator = op(PlusEq, MinusEq, TimesEq, DivEq, ModuloEq, PlusPlusEq, Assig)
@@ -223,27 +224,36 @@ final class Parser(er: ErrorReporter) extends CompilerStep[(List[PositionedToken
 
     opt(kw(Private, Open)) ::: opt(kw(Pure)) ::: kw(Fun).ignored ::: funOrVarId ::: typeParamsWithoutVarianceListOpt
       ::: openParenth ::: repeatWithSep(funParamTree, comma) ::: opt(kw(Where).ignored ::: concreteExpr) ::: closeParenth
-      ::: opt(colon ::: typeTree) ::: opt(block OR assig ::: concreteExpr) map {
-      case optModif ^: optPure ^: funName ^: typeParams ^: params ^: optPrecond ^: optRetType ^: bodyOptRaw =>
-        val bodyOptDesugared = bodyOptRaw.map {
-          case expr: Expr => Block(List(
-            ReturnExpr(Some(expr)).withDesugaringSource(expr)
-          )).withDesugaringSource(expr)
-          case block: Block => block
-        }
-        if (bodyOptRaw.exists(_.isInstanceOf[Expr]) && optRetType.forall(isUnitType)) {
-          er.report(Err(Parsing, s"single-expression methods are not allowed to return ${PrimitiveType.UnitType}", bodyOptRaw.get.getPosition))
+      ::: opt(colon ::: typeTree) ::: opt(functionBody) map {
+      case optModif ^: optPure ^: funName ^: typeParams ^: params ^: optPrecond ^: optRetType ^: bodyWithMetadataOpt =>
+        if (bodyWithMetadataOpt.exists(_.isSingleExprBody) && optRetType.forall(isUnitType)) {
+          er.report(Err(Parsing, s"single-expression methods are not allowed to return ${PrimitiveType.UnitType}", bodyWithMetadataOpt.get.body.getPosition))
         }
         val overridability = optModif match {
           case Some(Open) => Overridability.Open
-          case _ if bodyOptDesugared.isDefined => Overridability.Final
+          case _ if bodyWithMetadataOpt.isDefined => Overridability.Final
           case _ => Overridability.Abstract
         }
-        FunDef(funName, typeParams, params, optRetType, optPrecond, bodyOptDesugared,
+        FunDef(funName, typeParams, params, optRetType, optPrecond, bodyWithMetadataOpt.map(_.body),
           visibility = if optModif.contains(Keyword.Private) then FuncVisibility.Private else FuncVisibility.Public,
           overridability,
-          purity = if optPure.isDefined then Purity.Pure else Purity.PossiblyImpure
+          purity = if optPure.isDefined then Purity.Pure else Purity.PossiblyImpure,
+          bodyWithMetadataOpt.map(_.isPublicBody).exists(identity)
         )
+    }
+  }
+
+  private lazy val functionBody: P[(body: Block, isPublicBody: Boolean, isSingleExprBody: Boolean)] = {
+    opt(arobase ::: kw(Public)) ::: block map {
+      case optPublic ^: body => (body = body, isPublicBody = optPublic.isDefined, isSingleExprBody = false)
+    }
+  } OR {
+    assig ::: opt(arobase ::: kw(Public)) ::: concreteExpr map {
+      case optPublic ^: expr =>
+        val body = Block(List(
+          ReturnExpr(Some(expr)).withDesugaringSource(expr)
+        )).withDesugaringSource(expr)
+        (body = body, isPublicBody = optPublic.isDefined, isSingleExprBody = false)
     }
   }
 
@@ -371,7 +381,7 @@ final class Parser(er: ErrorReporter) extends CompilerStep[(List[PositionedToken
     case lowOpt ^: Some(ltOpt ^: ub) => IntRangeTypeTree(lowOpt, Some(ub), upperIncluded = ltOpt.isEmpty)
     case lowOpt ^: None => IntRangeTypeTree(lowOpt, None, upperIncluded = false)
   }
-  
+
   private lazy val setTypeTree = openBrace ::: repeatWithSepNonZero(literalValue, comma) ::: closeBrace map (SetTypeTree(_))
 
   private lazy val typeTree = withDescription("a type") {

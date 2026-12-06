@@ -151,11 +151,14 @@ final class IRcornePrinter(
 
   private def printFunction(funSig: FunctionSignature)
                            (using pps: PrettyPrintString, program: Program): Unit = {
-    val FunctionSignature(ownerName, functionName, typeParams, paramsInclThis, precondOpt, retType, funSigScope, visibility, overridability, purity, declPosOpt, isSynthetic) = funSig
+    val FunctionSignature(ownerName, functionName, typeParams, paramsInclThis, precondOpt, retType, funSigScope, visibility, overridability, purity, publicBodySummaryOpt, declPosOpt, isSynthetic) = funSig
     pps.add(s"METHOD ($visibility, $overridability, $purity, scope ${funSigScope.scopeUid}) $ownerName::$functionName${mkTypeParamsDescr(typeParams)}${mkFunctionParamsDescr(paramsInclThis, precondOpt)} : $retType${mkPosDescr(declPosOpt)}")
     program.functions.get(funSig.ownerAndDescr)
       .flatMap(_.bodyOpt)
       .foreach { funBody =>
+        if (publicBodySummaryOpt.isDefined) {
+          pps.addSpace().add(s"@${Keyword.Public}")
+        }
         pps.addSpace()
         printScope(funBody)
       }

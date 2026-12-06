@@ -1,0 +1,16 @@
+
+object Test {
+
+    fun main() {
+        val array = ["hi", "this", "is", "an", "array"]
+        println(array.get(foo()))
+        println(array.get(bar()))   //> E : first argument of call to get: expected licorne.core.Idx(array), found {5}
+    }
+
+    private fun foo(): Int = @public 0
+
+    fun bar(): Int @public {
+        return 5
+    }
+
+}

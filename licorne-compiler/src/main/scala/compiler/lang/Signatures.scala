@@ -1,16 +1,17 @@
 package compiler.lang
 
 import compiler.identifiers.{FunOrVarId, Identifier, TypeIdentifier}
-import compiler.irs.ircorne.Formulas.{Formula, IdValue, NamedIdValue, ParamIdValue}
+import compiler.irs.ircorne.Formulas.{Equality, Formula, IdValue, NamedIdValue, ParamIdValue}
 import compiler.irs.ircorne.IRcorne.Scope
 import compiler.lang.Field.StableField
 import compiler.lang.Keyword.Super
 import compiler.lang.Purity
-import compiler.lang.Types.{NamedType, Type, TypeVariable}
+import compiler.lang.Types.{NamedType, RefinedType, Type, TypeVariable}
 import compiler.pipeline.CompilationStep
 import compiler.reporting.Errors.ErrorReporter
 import compiler.reporting.Position
 import compiler.util.{SeqSet, mapVals}
+import compiler.valuesconversion.GlobalValuesContext
 
 import scala.collection.immutable.SeqMap
 
@@ -35,6 +36,7 @@ final case class FunctionSignature(
                                     visibility: FuncVisibility,
                                     overridability: Overridability,
                                     purity: Purity,
+                                    publicBodySummaryOpt: Option[Formula],
                                     declPosOpt: Option[Position],
                                     isSyntheticAccessor: Boolean
                                   ) extends DeclSignature, ExecutionEnvironment {
@@ -50,6 +52,11 @@ final case class FunctionSignature(
   def paramsWithoutThis: Iterable[(NamedIdValue, Type)] = paramsInclThis.tail
 
   def isPure: Boolean = purity == Purity.Pure
+  
+  def retTypePossiblyRefinedWithBodyNoSimplify(using globalValsCtx: GlobalValuesContext): Type = publicBodySummaryOpt match {
+    case Some(bodySummary) => RefinedType(retType, Equality(globalValsCtx.itValue, bodySummary))
+    case None => retType
+  }
 
   def smtFunctionCode: String =
     functionName.toString ++ "$" ++ paramsWithoutThis.map((param, tpe) => s"${param}_$tpe").mkString("$")
@@ -82,6 +89,7 @@ final case class FunctionSignature(
     visibility,
     overridability,
     purity,
+    publicBodySummaryOpt,
     declPosOpt,
     isSyntheticAccessor
   )

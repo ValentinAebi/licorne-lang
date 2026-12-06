@@ -523,6 +523,9 @@ final class Typer(
         closuresCollectorOpt match {
           case Some(closuresCollector) =>
             closuresCollector.enqueue(assigned, ClosureInfo(params, body, resultTypeVar, branchInfo, isPure, typeParamsCtx))
+            if (currEnvirExposesImplemOutsideClass) {
+              er.reportError(s"closure definition is not allowed in a ${FuncVisibility.Public} method with @${Keyword.Public} body", mkClosure.getPosition)
+            }
           case None =>
             er.reportError("closure definition is not allowed in this position", mkClosure.getPosition)
         }
@@ -1151,7 +1154,7 @@ final class Typer(
   }
 
   def typeFunSig(functionSignature: FunctionSignature, ownerTypeParamsCtx: TypeParamsContext): FunctionSignature = solver.onNewFrame {
-    val FunctionSignature(ownerName, functionName, typeParamsRaw, paramsInclThisRaw, precondOpt, retTypeRaw, sigScope, visibility, overridability, purity, declPosOpt, isSynthetic) = functionSignature
+    val FunctionSignature(ownerName, functionName, typeParamsRaw, paramsInclThisRaw, precondOpt, retTypeRaw, sigScope, visibility, overridability, purity, publicBodyFormulaOpt, declPosOpt, isSynthetic) = functionSignature
 
     val (typeParamsInst, fullTypeParamsCtx) = processTypeParamsAccumulating(ownerTypeParamsCtx, typeParamsRaw) {
       typeFunTypeParam(_, functionSignature.sigScope, functionSignature.declPosOpt)
@@ -1178,8 +1181,15 @@ final class Typer(
       solver.assert(precond)
     }
     val retTypeInst = instantiateType(retTypeRaw, Some(Covariant), functionSignature.sigScope, functionSignature.declPosOpt)
+    retTypeInst.baseType match {
+      case retTypeBase@(UnitType | NothingType) if functionSignature.publicBodySummaryOpt.isDefined =>
+        er.reportError(s"@${Keyword.Public} is not allowed on a method that returns $retTypeBase", functionSignature.declPosOpt)
+      case DoubleType if functionSignature.publicBodySummaryOpt.isDefined =>
+        er.reportError(s"@${Keyword.Public} is not allowed on a method that returns $DoubleType, as refinements on $DoubleType are not supported", functionSignature.declPosOpt)
+      case _ => ()
+    }
     val funSig = FunctionSignature(ownerName, functionName, typeParamsInst, SeqMap.from(paramsInclThisInst), precondOpt,
-      retTypeInst, sigScope, visibility, overridability, purity, declPosOpt, isSynthetic)
+      retTypeInst, sigScope, visibility, overridability, purity, publicBodyFormulaOpt, declPosOpt, isSynthetic)
     if isSynthetic then funSig else checkingAllTypeVarsResolved(funSig)
   }
 
@@ -1502,6 +1512,8 @@ final class Typer(
           case FuncResolResult.Success(ownerSig, funSig) =>
             if (funSig.visibility == FuncVisibility.Private && receiverTypeName != funSig.ownerName) {
               er.reportError(s"illegal access to ${FuncVisibility.Private} method ${funSig.functionName}", posOpt)
+            } else if (funSig.visibility == FuncVisibility.Private && currEnvirExposesImplemOutsideClass) {
+              er.reportError(s"invocation of ${FuncVisibility.Private} method ${funSig.functionName} is not allowed in ${FuncVisibility.Public} method with @${Keyword.Public} body", posOpt)
             }
             val (receiverTypeSubst, instRecTypeArgs) = instantiateTypes(ownerSig.typeParams, receiverTypeArgs, Map.empty, subtypingCtx, scope, posOpt, None)
             val (callTypeSubst, instFunTypeArgs) = instantiateTypes(funSig.typeParams, callTypeArgs, Map(funSig.receiverVal -> receiver), subtypingCtx, scope, posOpt, Some(s"type $receiverTypeName"))
@@ -1524,7 +1536,7 @@ final class Typer(
               }
               solver.assert(precondSubst)
             }
-            val instantiatedRetTypeBeforeSimplification = funSig.retType.withTypeVarsExpanded.substitute(composedTypeSubst, argsSubst).withDependenciesTransformed(proxyStore.developNearest(_))
+            val instantiatedRetTypeBeforeSimplification = funSig.retTypePossiblyRefinedWithBodyNoSimplify.withTypeVarsExpanded.substitute(composedTypeSubst, argsSubst).withDependenciesTransformed(proxyStore.developNearest(_))
             val instantiatedRetTypeDealiased = dealiasingCtx.dealiasType(instantiatedRetTypeBeforeSimplification)
             val instantiatedRetTypeSimplified = typeSimplifier.simplifyType(instantiatedRetTypeDealiased match {
               case instantiatedRetTypeDealiased: TernaryType => instantiatedRetTypeDealiased
@@ -1876,6 +1888,11 @@ final class Typer(
         case _ => ()
       }
     case _ => ()
+  }
+
+  private def currEnvirExposesImplemOutsideClass: Boolean = executionEnvirOpt match {
+    case Some(FunctionSignature(ownerName, functionName, _, _, _, _, _, FuncVisibility.Public, _, _, Some(publicSummary), _, _)) => true
+    case _ => false
   }
 
   private def enforcePurity(f: Formula, descr: String, posOpt: Option[Position]): Unit = if (!f.isPure) {

@@ -9,5 +9,4 @@ trait ExecutionEnvironment {
   def expectedResultType: Type
   
   def reportImpurity(msg: String, posOpt: Option[Position], er: ErrorReporter)(using CompilationStep): Unit
-  
 }

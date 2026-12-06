@@ -216,7 +216,8 @@ object Asts {
                            bodyOpt: Option[Block],
                            visibility: FuncVisibility,
                            overridability: Overridability,
-                           purity: Purity
+                           purity: Purity,
+                           bodyIsPublished: Boolean
                          ) extends Ast {
     override def children: List[Ast] = typeParams ++ params ++ optRetType.toList ++ optPrecond.toList ++ bodyOpt
   }

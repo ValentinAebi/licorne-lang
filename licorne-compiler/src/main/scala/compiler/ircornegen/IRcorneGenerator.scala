@@ -391,7 +391,7 @@ final class IRcorneGenerator(
             val retType = if predParts.isEmpty then retTypeBase else RefinedType(retTypeBase, predParts.reduceLeft(LogicalAnd(_, _)))
             val constructorSig = FunctionSignature(companionId, ConstructorFunId, tSig.typeParams.map(_.toFunTypeParamInfo),
               paramsInclThisB.result(), None, retType, constructorSigScope,
-              FuncVisibility.Public, Overridability.Final, Purity.Pure, tSig.declPosOpt, isSyntheticAccessor = false)
+              FuncVisibility.Public, Overridability.Final, Purity.Pure, None, tSig.declPosOpt, isSyntheticAccessor = false)
             val constructorDescr = FunctionDescriptor(ConstructorFunId, constructorSig.paramsWithoutThis.size)
             constructorsB.addOne(constructorDescr -> constructorSig)
             paramsListSize -= 1
@@ -586,7 +586,7 @@ final class IRcorneGenerator(
             val thisValue = syntheticFunSigScope.newParam(ThisId, fieldsOwner.getPosition)
             val accessorRetType = fieldType.substitute(Map.empty, accessorsSubst.mapVals(_.apply(thisValue)))
             val syntheticFunSig = FunctionSignature(classId, fieldId, List.empty, SeqMap(thisValue -> thisType),
-              precondOpt = None, accessorRetType, syntheticFunSigScope, accessorVisibility, Overridability.Final, Purity.Pure, fieldsOwner.getPosition, isSyntheticAccessor = true)
+              precondOpt = None, accessorRetType, syntheticFunSigScope, accessorVisibility, Overridability.Final, Purity.Pure, None, fieldsOwner.getPosition, isSyntheticAccessor = true)
             val syntheticFuncBody = Scope.nestedInside(syntheticFunSigScope, fieldsOwner)
             val syntheticFunc = IRcorne.Function(classId, fld.id, Some(syntheticFuncBody))
             val retVal = syntheticFunSigScope.newIntermediate("ret")
@@ -674,10 +674,18 @@ final class IRcorneGenerator(
         case None => PrimitiveType.UnitType
       }
       val funId = funDef.id
-      val function = generateIRFunc(ownerId, funId, funDef.bodyOpt, funSigScope, funDef.getPosition)
+      val returnCollector = ReturnCollector.freshUniqueCollector
+      val function = generateIRFunc(ownerId, funId, funDef.bodyOpt, funSigScope, returnCollector, funDef.getPosition)
+      if (funDef.bodyIsPublished && returnCollector.getUniqueRet.isEmpty) {
+        er.reportError(s"method $funId is not suitable for @${Keyword.Public} body", funDef.getPosition)
+      }
+      if (funDef.bodyIsPublished && funDef.overridability == Overridability.Open) {
+        er.reportError(s"@${Keyword.Public} is not allowed on ${Keyword.Open} methods", funDef.getPosition)
+      }
       val precondFormulaOpt = funDef.optPrecond.flatMap(generateFormula(_, funSigScope, "precondition")(using None))
+      val publicBodyOpt = returnCollector.getUniqueRet.filter(_ => funDef.bodyIsPublished)
       val sig = FunctionSignature(ownerId, funId, convertedTypeParams, SeqMap.from(paramsInclThis), precondFormulaOpt, retType,
-        funSigScope, funDef.visibility, funDef.overridability, funDef.purity, funDef.getPosition, isSyntheticAccessor = false)
+        funSigScope, funDef.visibility, funDef.overridability, funDef.purity, publicBodyOpt, funDef.getPosition, isSyntheticAccessor = false)
       val funDescr = sig.descriptor
       val paramsCnt = funDescr.paramsCnt
       functionOverloads.get(funId, paramsCnt) match {
@@ -747,12 +755,13 @@ final class IRcorneGenerator(
                               funId: FunOrVarId,
                               bodyOpt: Option[Asts.Block],
                               funSigScope: Scope,
+                              returnCollector: ReturnCollector,
                               posOpt: Option[Position]
                             )(using currImplicitFields: collection.Map[FunOrVarId, ConstructorParam], importsCtx: ImportsContext, typeParamsCtx: TypeParamsContext, globalValsCtx: GlobalValuesContext): IRcorne.Function = bodyOpt match {
     case Some(body) =>
       val funScope = Scope.nestedInside(funSigScope, body)
       for (stat <- body.stats) {
-        generateIR(stat, funScope, newScopeIfBlock = false)(using None, currImplicitFields, ReturnCollector.doNothingCollector, FunctionInfo(owner.prefixes, Some(funId)))
+        generateIR(stat, funScope, newScopeIfBlock = false)(using None, currImplicitFields, returnCollector, FunctionInfo(owner.prefixes, Some(funId)))
       }
       IRcorne.Function(owner, funId, Some(funScope))
     case None =>
