@@ -24,7 +24,7 @@
     - [Error handling, `panic`](#error-handling-panic)
     - [Higher-order functions, Closures](#higher-order-functions-closures)
     - [Purity](#purity)
-- [Integer handling modes](#integers-handling-modes)
+- [Integer handling modes](#integer-handling-modes)
 - [Overview of the standard library](#overview-of-the-standard-library)
     - [`licorne.closures`](#licorneclosures)
     - [`licorne.core`](#licornecore)
@@ -85,7 +85,7 @@ methods. Types defined in the `licorne.core` package of the standard library are
 every file, unless they are shadowed by a local type definition. Also, some methods like `Console.println` are 
 automatically imported.
 
-```
+```kotlin
 package com.example                     // current file belongs to com.example
 
 import licorne.collections.ArrayList    // import ArrayList type
@@ -110,7 +110,7 @@ Sealed interfaces must be defined in the same file as their descendants.
 Importantly, **Licorne does not support Java-style inheritance**: abstract classes don't exist. However, interfaces can 
 provide an implementation of methods. Such methods are final by default, unless the `open` modifier is specified.
 
-```
+```kotlin
 class Book(
     name: String?,                              // constructor-only argument
     val author: String,                         // private field
@@ -175,7 +175,7 @@ Licorne supports the following primitive types:
 #### Type aliases
 Like in Kotlin, type aliases are defined using the `typealias` keyword. However, unlike in Kotlin, typealiases can 
 be dependent types (i.e. they can mention program values). For instance, the alias `PageNumber` can be defined as follows:
-```
+```kotlin
 typealias PageNumber(book: Book) = [1 .. book.pagesCnt()]
 ```
 Type aliases can be declared `opaque`. This is *not* equivalent to Scala's opaque types.
@@ -207,7 +207,7 @@ literature), we use the term *base type* to refer to `T` in `T with p(it)`. Cruc
 (where `min` or `max` can be omitted if the type is a semi-bounded range) is equivalent to `Int with min <= it && it <= max`. 
 Similarly, `[start ..< end]` is equivalent to `Int with start <= it && it < end`. Such types are particularly useful 
 to express the validity of collection accesses:
-```
+```kotlin
 typealias Index[T](array: Array[T]) = [0 ..< array.size()]
 ```
 
@@ -244,7 +244,7 @@ Ternary types are the type-level counterpart of `if`-expressions (or equivalentl
 `if (cond) S else T` is dependent on program term `cond` and means "if `cond` evaluates to `true` then the element has 
 to be part of `S`, and if `cond` evaluates to `false` then the element has to be part of `T`". These types are mostly 
 useful to express conditional termination:
-```
+```kotlin
 fun assert(cond: Boolean): if (cond) Unit else Nothing
 ```
 The compiler uses ternary types for smart-casting: given `assert(x >= 0)` with `x` of type `Int`, it refines the type of `x` to `[0..]`.
@@ -265,7 +265,7 @@ be grouped with the assignment operator `=`: `+=`, `++=`, etc..
 
 ### Functions
 The syntax of functions is as follows:
-```
+```kotlin
 private open pure fun funName(arg1: ArgType1, arg2: ArgType2, ... where ...): ReturnType {
     ...
 }
@@ -282,7 +282,7 @@ on type parameters (this clause is not supported in Licorne).
 The following constructs are supported:
 - `if`, with an arbitrary number of `else if` and an optional `else` branch. `if` can be used both as a statement or 
 as an expression.
-```
+```kotlin
 if (cond1) {
     ...
 } else if (cond2) {
@@ -291,24 +291,24 @@ if (cond1) {
     ...
 }
 ```
-```
+```kotlin
 val x = if (cond) a else b
 ```
 - `while` loops
-```
+```kotlin
 while (cond) {
     ...
 }
 ```
 - C/Java-style `for` loop:
-```
+```kotlin
 for (var i = 0; i < end; i += 1) {
     ...
 }
 ```
 - `for`each loop, where `collection` can be any value that provides an `iterator___()` method. Again, the syntax is the 
 one of Kotlin.
-```
+```kotlin
 for (element in collection) {
     ...
 }
@@ -319,14 +319,14 @@ In Licorne, several occurrences of the same variable can have different types. T
 `x += 1` changes `x`'s type to `[1..]`.
 - Smart-casts: whenever a control-flow condition provides information on the nature of a value, this information is 
 merged into its type. This mechanism allows Licorne to support Kotlin-style smart-casts:
-```
+```kotlin
 val animal: Animal = ...
 if (animal is Dog) {
     animal.bark()
 }
 ```
 but also predicate-based refinements:
-```
+```kotlin
 val i: Int = ...
 if (i >= 0) {
     // i : [0..]
@@ -335,13 +335,13 @@ if (i >= 0) {
 }
 ```
 Furthermore, Licorne can reason by type elimination. Given the following datatype:
-```
+```kotlin
 sealed interface Result[out T]
 data class Success[out T](val value: T) : Result[T]
 data class Failure(val msg: String) : Result[Nothing]
 ```
 the type-checker is able to perform the following judgments:
-```
+```kotlin
 val r: Result[Dog] = ...
 if (r is Failure) {
     println(r.msg())
@@ -354,7 +354,7 @@ r.value().bark()
 ```
 Scala-style pattern matching and Kotlin's `when` expression have no direct counterpart in Licorne, but completeness checks 
 are supported:
-```
+```kotlin
 typealias Operator = {'+', '-', '*', '/'}   // set type definition
 
 private fun mkExpr(lhs: Expr, op: Operator, rhs: Expr): Expr =
@@ -386,7 +386,7 @@ which allows arrays to seamlessly interact with generics. Array literals can be 
 ### Error handling, `panic`
 Licorne currently does not have an exception mechanism. It however provides a `panic` expression that crashes the 
 program with an error message.
-```
+```kotlin
 panic "something went wrong"
 ```
 
@@ -395,7 +395,7 @@ panic "something went wrong"
 Closures in Licorne work similarly as in Kotlin. Closures passed as the last argument to a method call can 
 be taken out from the parameters list. Closures taking zero or one parameter can omit the parameters list and use 
 `it` to refer to the unique parameter (in the single-parameter case).
-```
+```kotlin
 fun func0(f: () -> Unit)
 fun func1(f: (Int) -> Unit)
 fun func2(f: (Int, String) -> Int)
