@@ -1,8 +1,9 @@
 # The Licorne programming language 🦄
 
-Licorne is an experimental programming language exploring refinement types and language-based support for lightweight verification.
+Licorne is an experimental Kotlin-like programming language exploring refinement types and language-based support 
+for lightweight verification.
 
-**[Language tour](./language-tour.md) | [Example project](https://github.com/ValentinAebi/licorne-calculator-example)**
+**[Language tour](./licorne-docs/language-tour.md) | [Example program](https://github.com/ValentinAebi/licorne-calculator-example)**
 
 Some of Licorne's features:
  - Refinement types: `Int with it % 2 == 0`
@@ -15,31 +16,43 @@ Some of Licorne's features:
  - Union and intersection types: `A | B`, `A & B`
 
 
+## Disclaimer
+Licorne is an early stage research language. It is quite unstable and we expect its compiler and standard library 
+to contain bugs. You're of course still welcome to try it out!
+
+
 ## Code examples
 
-Example project: [toy calculator](https://github.com/ValentinAebi/licorne-calculator-example)
+Example program: [toy calculator](https://github.com/ValentinAebi/licorne-calculator-example)
 
 More code examples can be found in the test resource directories 
 [here (typecheck tests)](licorne-compiler/src/test/res/analyzer-tests) and 
 [here (full compilation tests)](licorne-compiler/src/test/res/execution-tests).
 
 
-## Build and run
+## Installation instructions
 
-*These instructions are best effort and might not be up-to-date. In case of doubt please consider referring to the [CI workflow file](./.github/workflows/ci.yml).*
+*This section contains instructions to install Licorne from a pre-built jar file. If you want to build the compiler,
+see the [dedicated document](./licorne-docs/compiler-build-instructions.md) instead.*
 
-To build the compiler, run `sbt clean assembly` in the [`licorne-compiler` directory](./licorne-compiler). The Licorne compiler can then be found as a jar file in the [`licorne-compiler/target/scala-<version>` directory](./licorne-compiler/target/scala-3.8.0).
+Requirements: Java ≥ 25
 
-To type-check a program using the (jar of the) compiler, run `java -jar licorne-compiler.jar compile src_file.lic` (or `java -jar licorne-compiler.jar compile src/*` to compile all files in `./src`).
+1. Download the latest release and extract its content.
+2. Set the `LICORNE_HOME` environment variable to point to the root directory `.../licorne-v0.3.x`. 
+This directory should contain the `licorne-stdlib` folder and the jar of the compiler. If you don't want to or cannot set the 
+environment variable, you can use the `licorne-root` compiler flag instead (`-licorne-root=.../licorne-v0.3.x`).
+3. Copy the compiler jar to the root directory of your Licorne program.
 
-In order for the compiler to be able to find the sources of the standard library, you need to set the `LICORNE_HOME` 
-environment variable on the host machine, which should point to this directory. 
-Alternatively, you can use the `licorne-root` compiler flag.
+From the root folder of your Licorne program, you can now compile the code using 
+`java -jar licorne-compiler.jar compile` or `java -jar licorne-compiler.jar run` 
+(assuming that your sources are located in `./src`).
+You can use the compiler's help command `java -jar .\licorne-compiler.jar help` to learn about the available commands
+and their options, e.g. how to pass arguments to the program.
+Depending on your OS/terminal, you might need to wrap the (entire) command in quotes if you pass options or arguments, 
+e.g. `java -jar .\licorne-compiler.jar "run -timing=STDOUT -ir-dir=./debug-ircorne"`.
 
-If you want to use the parts of the standard library that are written in Java (currently only file IO), you need to compile them separately, using `javac`. 
-For those, Licorne expects the class files to be in the same directory as the corresponding Java source files.
-
-Compiler help command: `java -jar .\licorne-compiler.jar help`
+Note that Licorne recompiles the standard library on every compilation run. It is thus normal if compiling even a small 
+program takes a few seconds.
 
 
 ## SMT solver integration
@@ -47,7 +60,7 @@ Compiler help command: `java -jar .\licorne-compiler.jar help`
 Licorne uses [Z3](https://github.com/z3prover/z3) via the [KSMT](https://github.com/UnitTestBot/ksmt) API. KSMT bundles Z3 into the compiler jar, so there is no need to install it separately.
 
 
-## Related papers
+## Research papers
 
 [Practical range refinement types with inference](https://arxiv.org/abs/2607.00824) (SEFM 2026)
 

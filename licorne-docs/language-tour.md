@@ -1,5 +1,36 @@
 # Licorne language tour
 
+- [Disclaimer](#disclaimer)
+- [Design principles](#design-principles)
+- [Language features](#language-features)
+    - [Packages, Imports](#packages-imports)
+    - [Classes, Interfaces, Datatypes](#classes-interfaces-datatypes)
+    - [Visibility](#visibility)
+    - [Types, Type aliases](#types-type-aliases)
+        - [Primitive types](#primitive-types)
+        - [Type aliases](#type-aliases)
+        - [Generics, Type parameter bounds, Variance](#generics-type-parameter-bounds-variance)
+        - [Refinement types, Range types](#refinement-types-range-types)
+        - [Nullable types](#nullable-types)
+        - [Almost-primitive types](#almost-primitive-types)
+        - [Closure types](#closure-types)
+        - [Union and intersection types](#union-and-intersection-types)
+        - [Ternary types](#ternary-types)
+    - [Primitive operations](#primitive-operations)
+    - [Functions](#functions)
+    - [Variables, Control-flow, Smart-casts](#variables-control-flow-smart-casts)
+    - [Casts, Hybrid casts](#casts-hybrid-casts)
+    - [Arrays](#arrays)
+    - [Error handling, `panic`](#error-handling-panic)
+    - [Higher-order functions, Closures](#higher-order-functions-closures)
+    - [Purity](#purity)
+- [Integer handling modes](#integers-handling-modes)
+- [Overview of the standard library](#overview-of-the-standard-library)
+    - [`licorne.closures`](#licorneclosures)
+    - [`licorne.core`](#licornecore)
+    - [`licorne.collections`](#licornecollections)
+    - [`licorne.io`](#licorneio)
+
 ---
 
 ## Disclaimer
@@ -18,14 +49,14 @@ at generalizing Kotlin's mechanisms like smart casts and non-nullable types to e
 properties, expressed as refinement types. Its core design principles are as follows:
 
 - **Expressive types**: types can be refined using arbitrary properties, as long as they are provably pure.
-- General **flow-sensitivity** (as opposed to flow-sensitivity as a special case like Kotlin's smart casts): 
-types are assigned to variable occurrences rather to than variables themselves.
+- **Flow-sensitivity** is the general case (not a special case like Kotlin's smart-casts): 
+types are assigned to variable occurrences rather than to variables themselves.
 - **Style-agnosticism**: Licorne should, to the extent to which this is possible, be able to reason 
 about any reasonable way of writing a piece of code, rather than only supporting a specific style. The most 
 obvious example is that imperative patterns like loops are supported even in the presence of refinements, 
 rather than enforcing a purely functional style.
 - **Low rigidity and annotation overhead**: developers should be able to write, modify, read, and understand code 
-easily, without having to rely on an AI agent everytime they touch the codebase. The code should thus not be cluttered 
+easily, without having to rely on an AI agent every time they touch the codebase. The code should thus not be cluttered 
 with annotations and assertions that make the code harder to read and need to be updated on every change in the 
 neighboring code. Type inference should aim to infer most types, but its aggressivity should be limited to avoid 
 nonsensical types in error messages when typing fails.
@@ -100,7 +131,7 @@ generate two constructors: one that takes all 4 arguments, another one that take
 at field declaration site. Fields with default values must always appear at the end of the parameters list.
 
 Constructor calls are treated as calls to `new` on the companion object of the class 
-(they appear as `Book::companion.new` in error messages). User-defined methods in companion objects is however not
+(they appear as `Book::companion.new` in error messages). User-defined methods in companion objects are however not
 (yet) supported, meaning that it's currently not possible to explicitly overload constructors.
 
 Method overloads are supported only when the overloads vary in their number of parameters. Method descriptors are 
@@ -120,7 +151,9 @@ to generate an accessor for the field (`pagesCnt()` in the example above). Field
 in the return type of the constructor (e.g. instantiating a `Book` with `pagesCnt` 350 will result in a value of type 
 `Book with it.pagesCnt() == 350`).
 
-**Methods are public by default**, but can be made private by preceding them with the `private` keyword.
+**Methods are public by default**, but can be made private by preceding them with the `private` keyword. It is also 
+possible to lift modularity on the body of the method using the `@public` annotation: `fun foo(): Int = @public 0` 
+will cause calls to `foo` to be treated as if `foo` was defined as follows: `fun foo(): (Int with it == 0) = 0`.
 
 Type definitions are public by default (meaning that they can be imported by any package).
 Their visibility can however be restricted to their defining file using the `private` modifier, or to an 
@@ -388,6 +421,16 @@ This mechanism is very restrictive as it lacks an escape analysis mechanism (e.g
 method is not allowed even if it is never leaked). We plan to improve it in the future, but it already covers 
 a significant number of cases in a straightforward manner.
 
+---
+
+## Integer handling modes
+
+By default, Licorne checks integer overflows only at runtime. This means that the type-checker treats integer values 
+as mathematical integers and encodes them to the `Int` sort when querying the SMT solver. The compiler provides an 
+option to check overflows at compile-time by encoding integers to bitvectors (`-smt-int=bitvec`). This option is 
+experimental and largely untested, and should not be used for now.
+
+---
 
 ## Overview of the standard library
 
