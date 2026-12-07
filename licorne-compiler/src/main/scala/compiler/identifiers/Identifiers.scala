@@ -41,6 +41,6 @@ case object ItId extends FunOrVarId {
   override def stringId: String = Keyword.It.str
 }
 
-case object ForeachIteratorVarId extends FunOrVarId {
-  override def stringId: String = StdLib.autoIteratorFunId.stringId
+class ForeachIteratorVarId extends FunOrVarId {
+  override def stringId: String = s"${StdLib.autoIteratorFunId}@${System.identityHashCode(this)}"
 }
