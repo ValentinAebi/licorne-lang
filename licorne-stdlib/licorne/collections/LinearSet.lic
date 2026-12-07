@@ -29,4 +29,8 @@ class LinearSet[T] : MutSet[T] {
         }
     }
 
+    fun clear() {
+        elements.clear()
+    }
+
 }

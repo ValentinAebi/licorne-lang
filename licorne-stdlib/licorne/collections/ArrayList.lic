@@ -130,6 +130,14 @@ class ArrayList[T](initialCapacity: Cnt = 10) : MutSeq[T] {
         }
     }
 
+    fun clear() {
+        val array = this.array
+        for (var i = 0; i < currSize && i < array.size(); i += 1) {
+            array.set(i, NoElem)
+        }
+        this.currSize = 0
+    }
+
     fun toString(): String {
         var s = "["
         var isFirst = true

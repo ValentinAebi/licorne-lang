@@ -6,4 +6,6 @@ interface MutSet[T] : Set[T] {
 
     fun remove(t: T): Boolean
 
+    fun clear()
+
 }

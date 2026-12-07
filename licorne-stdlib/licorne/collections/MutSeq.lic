@@ -8,5 +8,7 @@ interface MutSeq[T] : Sequence[T] {
     fun add(elem: T)
 
     fun reverse()
+
+    fun clear()
     
 }
