@@ -108,6 +108,26 @@ class String : Indexable {
         return parts
     }
 
+    fun padTo(width: Cnt): StringLMin(width) = padTo(width, ' ')
+
+    fun padTo(width: Cnt, c: Char): StringLMin(width) {
+        var s = this
+        while (s.size() < width) {
+            s ++= str(c)
+        }
+        return s
+    }
+
+    fun padLeftTo(width: Cnt): StringLMin(width) = padLeftTo(width, ' ')
+
+    fun padLeftTo(width: Cnt, c: Char): StringLMin(width) {
+        var s = this
+        while (s.size() < width) {
+            s = str(c) ++ s
+        }
+        return s
+    }
+
     fun toCharArray(): Array[Char] = Array(size()){ charAt(it) }
 
     fun trim(): String {
