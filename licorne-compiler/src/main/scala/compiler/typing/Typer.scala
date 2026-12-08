@@ -205,15 +205,18 @@ final class Typer(
             val afterLoopType = if canProveLoopEntered then feedbackType else inCondType
             deferredAfterLoopTypes.addOne(varDefScope, inCondVal, afterLoopType)
           }) orElse {
+            val beforeLoopType = currScope.detectCurrentType(beforeLoopVal)
             val tpe =
               currScope.getLocalValuesContextUnsafe
                 .valueOf(varId)
                 .asInstanceOf[KnownAndInitialized]
                 .declarationTypeAnnotOpt
                 .orElse(typeCandidatesStore.getCandidates(inCondVal).find { candidate =>
-                  subtypingCtx.isSubtype(currScope.detectCurrentType(beforeLoopVal), candidate)(using CheckOnly)
+                  !Types.isExtreme(candidate) && subtypingCtx.isSubtype(beforeLoopType, candidate)(using CheckOnly)
                 })
-                .filterNot(Types.isExtreme)
+                .orElse(typeCandidatesStore.getRelativeCandidates(inCondVal).map { cand =>
+                  meetJoin.computeJoin(bodyScope.detectCurrentType(cand), beforeLoopType)
+                }.find(!Types.isExtreme(_)))
                 .getOrElse(discardPredicateIfOnlyEqualities(currScope.detectCurrentType(beforeLoopVal).baseType))
             varDefScope.saveType(inCondVal, tpe)
             Some(())

@@ -354,7 +354,7 @@ final class IRcornePrinter(
   }
 
   private def maybePrintCandidatesFor(idValue: IdValue)(using pps: PrettyPrintString): Unit = {
-    val candidates = typeCandidatesStore.getCandidates(idValue)
+    val candidates = typeCandidatesStore.getCandidates(idValue) ++ typeCandidatesStore.getRelativeCandidates(idValue)
     if (candidates.nonEmpty) {
       pps.addAligned(s"// candidates: ", alignmentGranularity = commentsAlignmentGranularity)
       traverseIterable(candidates.iterator) { candidate =>
@@ -395,6 +395,7 @@ final class IRcornePrinter(
       pps.indent {
         traverseIterable(variables.iterator) { varData =>
           pps.add(mkString(varData))
+          maybePrintCandidatesFor(varData.joinedVal)
         } {
           pps.newLine()
         }

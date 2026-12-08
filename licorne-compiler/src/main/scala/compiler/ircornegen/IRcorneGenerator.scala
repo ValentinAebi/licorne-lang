@@ -923,6 +923,16 @@ final class IRcorneGenerator(
           proxyStore.saveProxy(bodyLastVal, bodyLastLocalVal)
           currScope.getLocalValuesContextUnsafe.remap(varId, condVal)
           proxyStore.saveLoopProxy(condVal, beforeLoopVal, bodyLastVal)
+          for {
+            p <- proxyStore.getIdValProxiesExpandingPhis(bodyLastLocalVal)
+            if p.idValsDependencies.forall(_.definingScope.depth <= currScope.depth)
+          } {
+            p match {
+              case p: LocalIdValue if p.id == varId => ()
+              case _ =>
+                typeCandidatesStore.addRelativeCandidate(condVal, p)
+            }
+          }
         }
         val loop = Loop(condScope, condVal, bodyScope, loopUpdatedVars)
         currScope.saveInstr(loop, whileLoop)

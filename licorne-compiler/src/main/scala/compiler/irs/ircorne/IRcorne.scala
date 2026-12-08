@@ -88,7 +88,9 @@ object IRcorne {
     }
   }
 
-  trait VarData
+  trait VarData {
+    def joinedVal: IdValue
+  }
 
   final case class LoopVarData(varId: FunOrVarId, beforeLoopVal: IdValue, inCondVal: VarIdValue, bodyLastVal: VarIdValue, varDefScope: Scope) extends VarData {
     var variableEvolutionOpt: Option[VariableEvolution] = None
@@ -100,6 +102,8 @@ object IRcorne {
         case None => ""
       }
     }
+
+    override def joinedVal: IdValue = inCondVal
 
     override def toString: String = {
       val baseStr = s"$varId: $beforeLoopVal ; ($inCondVal) { ... $bodyLastVal }"

@@ -1,0 +1,24 @@
+import licorne.collections.Collection
+
+object Test {
+
+    fun firstThatMatchesUniquely(collections: Collection[Collection[Int]], pred: (Int) -> Boolean, default: Collection[Int]): Collection[Int] {
+        for (coll in collections) {
+            var unique = null
+            var abort = false
+            for (elem in coll) {
+                if (pred(elem)) {
+                    abort = abort || (unique != null)
+                    unique = coll
+                }
+            }
+            unique : Nothing    //> E : type ascription: expected Nothing, found unique : licorne.collections.Collection[Int]?
+            if (!abort && unique != null) {
+                // This is an intentional bug. The goal is to make sure that the type-checker can still infer the type of unique.
+                return default
+            }
+        }
+        return default
+    }
+
+}

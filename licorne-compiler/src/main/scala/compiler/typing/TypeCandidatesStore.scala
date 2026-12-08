@@ -1,6 +1,6 @@
 package compiler.typing
 
-import compiler.irs.ircorne.Formulas.IdValue
+import compiler.irs.ircorne.Formulas.{Formula, IdValue}
 import compiler.lang.Types
 import compiler.lang.Types.{RefinedType, Type}
 import compiler.typing.contexts.SubtypingContext.SubtypeCheckingMode
@@ -13,6 +13,7 @@ import scala.collection.mutable
 final class TypeCandidatesStore {
   private val candidates = mutable.Map.empty[IdValue, mutable.LinkedHashSet[Type]]
   private val uniqueCandidates = mutable.Map.empty[IdValue, Type]
+  private val relativeCandidates = mutable.Map.empty[IdValue, mutable.LinkedHashSet[IdValue]]
 
   def discardUnresolvedCandidates(): Unit = {
     candidates.mapValuesInPlace { (_, candidatesSet) =>
@@ -59,6 +60,10 @@ final class TypeCandidatesStore {
     uniqueCandidates.put(idVal, tpe)
   }
 
+  def addRelativeCandidate(idValue: IdValue, cand: IdValue): Unit = {
+    relativeCandidates.getOrElseUpdate(idValue, mutable.LinkedHashSet.empty).add(cand)
+  }
+
   def getCandidates(idVal: IdValue): Iterable[Type] = {
     uniqueCandidates.get(idVal) match {
       case Some(uniqueCandidate) => List(uniqueCandidate)
@@ -71,6 +76,9 @@ final class TypeCandidatesStore {
       }
     }
   }
+
+  def getRelativeCandidates(idVal: IdValue): Iterable[IdValue] =
+    relativeCandidates.getOrElse(idVal, List.empty)
 
   override def toString: String =
     uniqueCandidates.map((idVal, cand) => s"$idVal -> $cand").mkString("unique: {\b", ",\n", "\n}")

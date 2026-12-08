@@ -7,7 +7,7 @@ import compiler.irs.ircorne.{FieldResolutionTarget, Formulas, InvocationTarget}
 import compiler.lang.{ClassSignature, FunctionDescriptor}
 import compiler.typing.Typer
 import compiler.typing.contexts.{DealiasingContext, ResolutionContext, SubtypingContext, TypeParamsContext}
-import compiler.util.asIterableOfType
+import compiler.util.{asIterableOfType, filterIsInstance}
 import compiler.valproxies.ProxyStore.TermsOmissionMode
 import compiler.valproxies.ProxyStore.TermsOmissionMode.{AllowConjunctsOmission, AllowDisjunctsOmission, Strict}
 
@@ -69,6 +69,25 @@ final class ProxyStore {
       }
     }
     List.empty
+  }
+
+  def getIdValProxiesExpandingPhis(root: IdValue): Set[IdValue] = {
+    val resB = Set.newBuilder[IdValue]
+
+    def expandFrom(curr: IdValue): Unit = {
+      resB.addOne(curr)
+      proxies.get(curr) match {
+        case Some(idVal: IdValue) => expandFrom(idVal)
+        case Some(Phi(terms)) =>
+          for (term <- terms.filterIsInstance[IdValue]) {
+            expandFrom(term)
+          }
+        case _ => ()
+      }
+    }
+
+    expandFrom(root)
+    resB.result()
   }
   
   def getClosureProxy(idVal: IdValue): Option[PureClosureValue] = closureProxies.get(idVal)
