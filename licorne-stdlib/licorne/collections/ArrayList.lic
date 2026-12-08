@@ -138,20 +138,6 @@ class ArrayList[T](initialCapacity: Cnt = 10) : MutSeq[T] {
         this.currSize = 0
     }
 
-    fun toString(): String {
-        var s = "["
-        var isFirst = true
-        foreach {
-            if !isFirst {
-                s ++= ","
-            }
-            s ++= str(it)
-            isFirst = false
-        }
-        s ++= "]"
-        return s
-    }
-
     private fun prepareForSingleAddition() {
         val array = this.array
         if (currSize + 1 < array.size()) {
@@ -167,6 +153,11 @@ class ArrayList[T](initialCapacity: Cnt = 10) : MutSeq[T] {
         val tmp = array.get(i!!)
         array.set(i, array.get(j!!))
         array.set(j, tmp)
+    }
+
+    fun toString(): String {
+        val strMaker = CollectionStringMaker("[", ",", "]")
+        return strMaker.mkString(this)
     }
 
 }

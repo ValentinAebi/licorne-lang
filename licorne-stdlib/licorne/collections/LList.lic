@@ -54,6 +54,11 @@ sealed interface LList[out T] : ImmutSeq[T] {
         return res
     }
 
+    fun toString(): String {
+        val strMaker = CollectionStringMaker("[", ",", "]")
+        return strMaker.mkString(this)
+    }
+
 }
 
 data class Cons[out T](val head: T, val tail: LList[T]) : LList[T] {

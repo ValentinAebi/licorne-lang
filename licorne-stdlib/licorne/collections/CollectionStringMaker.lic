@@ -1,0 +1,23 @@
+package licorne.collections
+
+class CollectionStringMaker(
+    val opening: String,
+    val sep: String,
+    val closing: String
+) {
+
+    fun mkString[T](coll: Collection[T]): String {
+        var s = opening
+        var isFirst = true
+        for (elem in coll) {
+            if (!isFirst) {
+                s ++= sep
+            }
+            s ++= str(elem)
+            isFirst = false
+        }
+        s ++= closing
+        return s
+    }
+
+}
