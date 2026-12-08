@@ -3,7 +3,7 @@ package compiler.typing.contexts
 import compiler.datastructures.Graph
 import compiler.identifiers.TypeIdentifier
 import compiler.irs.ircorne.Formulas
-import compiler.irs.ircorne.Formulas.{BoolConst, CharConst, Formula, IntConst, IntermediateIdValue}
+import compiler.irs.ircorne.Formulas.{BoolConst, CharConst, Formula, IdValue, IntConst, IntermediateIdValue}
 import compiler.irs.ircorne.IRcorne.Scope
 import compiler.lang.Types.*
 import compiler.lang.Types.PrimitiveType.*
@@ -13,7 +13,7 @@ import compiler.pipeline.CompilationStep
 import compiler.reasoning.FormulasSimplification.simplifyFormula
 import compiler.reporting.Errors.ErrorReporter
 import compiler.reporting.Position
-import compiler.reasoning.{CounterexampleBox, MeetJoinComputer, Solver}
+import compiler.reasoning.{CounterexampleBox, MeetJoinComputer, SimplifiedType, Solver}
 import compiler.stdlib.StdLib
 import compiler.typing.Typer
 import compiler.typing.contexts.SubtypingContext.DowncastTargetCheckResult.{CanDowncast, CannotDowncast}
@@ -237,40 +237,28 @@ final class SubtypingContext(
                      (using typeParamsCtx: TypeParamsContext, typer: Typer, dealiasingCtx: DealiasingContext): Boolean = solver.onNewFrame {
     given SubtypeCheckingMode = CheckOnly
 
-    val knownType = expandIfTypeParam(_.upperBoundOpt)(expandNullables(dealiasingCtx.dealiasType(knownTypeRaw, dealiasOpaque = true)))
-    val targetType = expandIfTypeParam(_.lowerBoundOpt)(expandNullables(dealiasingCtx.dealiasType(targetTypeRaw, dealiasOpaque = true)))
-    for (t <- knownType.breakdownIfIntersection) {
-      val tRefined = dealiasingCtx.dealiasType(t.withTypeVarsExpanded, dealiasOpaque = true).withTypeVarsExpanded.asRefinedType
-      solver.takeType(subject, tRefined)
-      sendCtxInfoToSolver(List(tRefined.predicate), scope)
+    subject match {
+      case subject: IdValue =>
+        for (p <- proxyStore.getIdValProxiesChain(subject)) {
+          solver.assertEq(subject, p, SimplifiedType.from(knownTypeRaw))
+        }
+      case _ => ()
     }
+    val knownType = expandIfTypeParam(_.upperBoundOpt)(expandNullables(dealiasingCtx.dealiasType(knownTypeRaw, dealiasOpaque = true))).withTypeVarsExpanded
+    val targetType = expandIfTypeParam(_.lowerBoundOpt)(expandNullables(dealiasingCtx.dealiasType(targetTypeRaw, dealiasOpaque = true))).withTypeVarsExpanded
+    for (t <- knownType.breakdownIfIntersection) {
+      solver.takeType(subject, t.asRefinedType)
+    }
+    sendCtxInfoToSolver(knownType.formulaDependencies, scope)
     sendCtxInfoToSolver(targetType.formulaDependencies, scope)
-    dealiasingCtx.dealiasType(targetType.withTypeVarsExpanded, dealiasOpaque = true).withTypeVarsExpanded match {
+    targetType match {
       case IntRangeType(lowerBoundOpt, upperBoundOpt) =>
-        // pass the types of all subformulas of the predicate to the solver
-        lowerBoundOpt.foreach { lb =>
-          typer.typeFormula(lb, scope, None, suspendReporting = true)
-        }
-        upperBoundOpt.foreach { ub =>
-          typer.typeFormula(ub, scope, None, suspendReporting = true)
-        }
         isSubtype(knownType, IntType)
-          && lowerBoundOpt.forall { lb =>
-          solver.canProveLeq(lb, subject)
-            || proxyStore.developNearestOpt(subject).exists(subjectProxy => solver.canProveLeq(lb, subjectProxy))
-            || proxyStore.developDeepOpt(subject).exists(subjectProxy => solver.canProveLeq(lb, subjectProxy))
-        } && upperBoundOpt.forall { ub =>
-          solver.canProveLeq(subject, ub)
-            || proxyStore.developNearestOpt(subject).exists(subjectProxy => solver.canProveLeq(subjectProxy, ub))
-            || proxyStore.developDeepOpt(subject).exists(subjectProxy => solver.canProveLeq(subjectProxy, ub))
-        }
+          && lowerBoundOpt.forall(solver.canProveLeq(_, subject))
+          && upperBoundOpt.forall(solver.canProveLeq(subject, _))
       case refinedType: RefinedType =>
         val RefinedType(baseType, predicate) = refinedType.flattenedRefinement
-        // pass the types of all subformulas of the predicate to the solver
-        typer.typeFormula(predicate, scope, None, suspendReporting = true)
-        isSubtype(knownType, baseType) && (
-          solver.canProve(predicate.substitute(itValue, subject))
-            || proxyStore.developDeepOpt(subject).exists(proxy => solver.canProve(predicate.substitute(itValue, proxy))))
+        isSubtype(knownType, baseType) && solver.canProve(predicate.substitute(itValue, subject))
       case UnionType(types) =>
         types.exists(canProveHasType(subject, knownType, _, scope))
       case TernaryType(cond, left, right) =>
