@@ -8,8 +8,10 @@ import compiler.lang.{Operator, RuntimeTypeSignature}
 import compiler.reporting.Position
 import compiler.util.SeqSet
 
+import java.util
 import java.util.Objects
 import scala.collection
+import scala.util.boundary
 
 
 object Formulas {
@@ -60,11 +62,11 @@ object Formulas {
 
     override def children: List[Formula] = List(lhs, rhs)
   }
-  
+
   sealed trait NumericFormula extends Formula
-  
+
   sealed trait LogicFormula extends Formula
-  
+
   sealed trait ComparisonFormula extends LogicFormula
 
   final case class ParamIdValue(id: FunOrVarId, definingScope: Scope, uid: Long, posOpt: Option[Position]) extends NamedIdValue("p"), LocalIdValue {
@@ -107,11 +109,11 @@ object Formulas {
   }
 
   final case class IntConst(value: Int) extends ConstFormula, NumericFormula
-  
+
   final case class DoubleConst(value: Double) extends ConstFormula, NumericFormula
 
   final case class BoolConst(value: Boolean) extends ConstFormula, LogicFormula
-  
+
   final case class CharConst(value: Char) extends ConstFormula
 
   final case class StringConst(value: String) extends ConstFormula
@@ -184,7 +186,7 @@ object Formulas {
   final case class LogicalOr(lhs: Formula, rhs: Formula) extends Formula, Binop(Operator.Or), LogicFormula
 
   final case class Equality(lhs: Formula, rhs: Formula) extends Formula, Binop(Operator.Equality), ComparisonFormula
-  
+
   final case class RefEquality(lhs: Formula, rhs: Formula) extends Formula, Binop(Operator.RefEquality), ComparisonFormula
 
   final case class LessOrEq(lhs: Formula, rhs: Formula) extends Formula, Binop(Operator.LessOrEq), ComparisonFormula
@@ -374,9 +376,29 @@ object Formulas {
         fldIdToVal.getOrElse(func.funId, funCall)
     }
 
+  extension (formula: Formula) def expandPublicBodyMethods: Formula = boundary {
+
+    val alreadyExpanded = util.IdentityHashMap[InvocationTarget, Null]()
+
+    def expand(f: Formula): Formula = f match {
+      case FunCall(receiver, func, typeArgs, args) if func.isResolved && func.getFunSigUnsafe.publicBodySummaryOpt.isDefined =>
+        if (alreadyExpanded.containsKey(func)) {
+          boundary.break(formula)
+        }
+        alreadyExpanded.put(func, null)
+        val sig = func.getFunSigUnsafe
+        val argsSubst = sig.paramsInclThis.keys.zip(receiver :: args).toMap[IdValue, Formula]
+        val bodySubst = sig.publicBodySummaryOpt.get.substitute(argsSubst)
+        expand(bodySubst)
+      case f => f
+    }
+
+    formula.applyRecursively(expand)
+  }
+
   extension (formula: Formula) def typeCanMention(dep: Formula): Boolean =
     !formula.isInstanceOf[ConstFormula] && formula.idValsDependencies.forall(_.typeCanMention(dep))
-    
+
   extension (f: Formula) def flattenPhis: List[Formula] = f match {
     case Phi(terms) =>
       terms.toList.flatMap {

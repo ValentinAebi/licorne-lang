@@ -50,7 +50,7 @@ final class FormulasConverter[IntSort <: KSort](
 
   // the current implementation handles *, /, and % which theoretically makes the predicate language undecidable
   def convertInt(formula: Formula): Iterable[KExpr[IntSort]] = savingResult(formula) {
-    formula match {
+    formula.expandPublicBodyMethods match {
       case value: IdValue =>
         val base = Some(kCtx.mkConst(IRLevelFormulaPrinter.prettyprint(value), ihm.iSort))
         proxyStore.developDeepOpt(value) match {
@@ -121,7 +121,7 @@ final class FormulasConverter[IntSort <: KSort](
   }
 
   def convertBool(formula: Formula): Iterable[KExpr[KBoolSort]] = savingResult(formula) {
-    formula match {
+    formula.expandPublicBodyMethods match {
       case value: IdValue =>
         val base = Some(kCtx.mkConst(IRLevelFormulaPrinter.prettyprint(value), kCtx.mkBoolSort()))
         proxyStore.developDeepOpt(value) match {
@@ -191,7 +191,7 @@ final class FormulasConverter[IntSort <: KSort](
   }
 
   def convertObj(formula: Formula): Iterable[KExpr[KUninterpretedSort]] = savingResult(formula) {
-    formula match {
+    formula.expandPublicBodyMethods match {
       case value: IdValue =>
         val base = Some(kCtx.mkConst(IRLevelFormulaPrinter.prettyprint(value), anySort))
         proxyStore.developDeepOpt(value) match {
