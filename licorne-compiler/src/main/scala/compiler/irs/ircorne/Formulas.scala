@@ -249,10 +249,28 @@ object Formulas {
   })
 
   // TODO may be optimized: when operand(s) do not change, return input as is
-  extension (formula: Formula) def substitute(subst: collection.Map[IdValue, Formula]): Formula =
-    formula.applyRecursively {
+  extension (formula: Formula) def substitute(subst: collection.Map[IdValue, Formula], substituteResolutionTargets: Boolean = false): Formula = {
+    val substFunc: Formula => Formula = if (substituteResolutionTargets) {
       case value: IdValue => subst.getOrElse(value, value)
+      case FunCall(receiver, func, typeArgs, args) =>
+        val newFunc = func.copy
+        newFunc.substResType(subst)
+        FunCall(receiver, newFunc, typeArgs, args)
+      case ClosureCall(callee, closureTypingTarget, args) =>
+        val newClosureTarget = closureTypingTarget.copy
+        newClosureTarget.substClosureType(subst)
+        ClosureCall(callee, newClosureTarget, args)
+      case Select(owner, field) =>
+        val newField = field.copy
+        newField.substInstType(subst)
+        Select(owner, newField)
+      case other => other
+    } else {
+      case value: IdValue => subst.getOrElse(value, value)
+      case other => other
     }
+    formula.applyRecursively(substFunc)
+  }
 
   // TODO may be optimized: when operand(s) do not change, return input as is
   extension (formula: Formula) def substitute(target: Formula, repl: Formula): Formula =
@@ -297,7 +315,7 @@ object Formulas {
     case _: Select => false
     case formula: ConstFormula => true
     case FunCall(receiver, func, typeArgs, args) =>
-      receiver.isPure && func.isProvablyPure && func.getFunSigUnsafe.isPure && args.forall(_.isPure)
+      receiver.isPure && func.isProvablyPure && args.forall(_.isPure)
     case ClosureCall(callee, target, args) =>
       callee.isPure && target.isProvablyPure && args.forall(_.isPure)
     case PureClosureValue(params, body, closureVal) => true

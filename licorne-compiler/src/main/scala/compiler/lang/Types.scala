@@ -534,12 +534,12 @@ object Types {
     case tv: TypeVariable => tv
   })
 
-  extension (tpe: Type) def substitute(typesSubst: collection.Map[TypeIdentifier, Type], valsSubst: collection.Map[IdValue, Formula]): Type = {
+  extension (tpe: Type) def substitute(typesSubst: collection.Map[TypeIdentifier, Type], valsSubst: collection.Map[IdValue, Formula], substituteResolutionTargets: Boolean = false): Type = {
     val typesSubstPF: PartialFunction[Type, Type] = {
       case NamedType(typeName, Nil, Nil) if typesSubst.contains(typeName) =>
-        typesSubst.apply(typeName).substitute(Map.empty, valsSubst)
+        typesSubst.apply(typeName).substitute(Map.empty, valsSubst, substituteResolutionTargets)
     }
-    tpe.applyRecursively(typesSubstPF.applyOrElse(_, identity), _.substitute(valsSubst))
+    tpe.applyRecursively(typesSubstPF.applyOrElse(_, identity), _.substitute(valsSubst, substituteResolutionTargets))
   }
 
   extension (tpe: Type) def withTypeVarsExpanded: Type =

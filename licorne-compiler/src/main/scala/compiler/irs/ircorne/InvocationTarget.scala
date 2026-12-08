@@ -1,10 +1,12 @@
 package compiler.irs.ircorne
 
 import compiler.identifiers.FunOrVarId
+import compiler.irs.ircorne.Formulas.{Formula, IdValue}
 import compiler.lang.Types.Type
 import compiler.lang.{FunctionSignature, RuntimeTypeSignature}
 
 import java.util.Objects
+import scala.collection
 
 final class InvocationTarget(val funId: FunOrVarId) extends CallableTarget {
   private var receiverSigOpt = Option.empty[RuntimeTypeSignature]
@@ -34,6 +36,10 @@ final class InvocationTarget(val funId: FunOrVarId) extends CallableTarget {
     receiverSigOpt = Some(receiverSig)
     funSigOpt = Some(funSig)
     instantiatedReturnTypeOpt = Some(instantiatedReturnType)
+  }
+
+  def substResType(valsSubst: collection.Map[IdValue, Formula]): Unit = {
+    instantiatedReturnTypeOpt = instantiatedReturnTypeOpt.map(_.substitute(Map.empty, valsSubst))
   }
 
   def preResolveAsPure(funSig: FunctionSignature): Unit = {

@@ -24,7 +24,7 @@ final case class DealiasingContext(typeAliases: Map[TypeIdentifier, TypeAliasSig
           val valsSubst = params.map {
             case (paramId, (paramType, paramVal)) => paramVal
           }.zip(args).toMap
-          dealiasType(rhs.substitute(typesSubst, valsSubst))
+          dealiasType(rhs.substitute(typesSubst, valsSubst, substituteResolutionTargets = true))
         case _ => NamedType(typeName, typeArgs, args)
       }
     case _ => tpe

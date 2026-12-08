@@ -1,8 +1,11 @@
 package compiler.irs.ircorne
 
 import compiler.identifiers.FunOrVarId
-import compiler.lang.{Field, RuntimeTypeSignature}
+import compiler.irs.ircorne.Formulas.{Formula, IdValue}
 import compiler.lang.Types.Type
+import compiler.lang.{Field, RuntimeTypeSignature}
+
+import scala.collection
 
 final class FieldResolutionTarget(val fieldId: FunOrVarId) {
   private var receiverSigOpt = Option.empty[RuntimeTypeSignature]
@@ -16,7 +19,7 @@ final class FieldResolutionTarget(val fieldId: FunOrVarId) {
   def isUnresolvable: Boolean = cannotResolveFlag
 
   def isNotResolvedYet: Boolean = !isResolved && !isUnresolvable
-  
+
   def copy: FieldResolutionTarget = {
     val copyTarget = new FieldResolutionTarget(fieldId)
     copyTarget.receiverSigOpt = this.receiverSigOpt
@@ -33,12 +36,16 @@ final class FieldResolutionTarget(val fieldId: FunOrVarId) {
     instantiatedTypeOpt = Some(instantiatedType)
   }
 
+  def substInstType(valsSubst: collection.Map[IdValue, Formula]): Unit = {
+    instantiatedTypeOpt = instantiatedTypeOpt.map(_.substitute(Map.empty, valsSubst))
+  }
+
   def getReceiverSigOpt: Option[RuntimeTypeSignature] = receiverSigOpt
 
   def getReceiverSigUnsafe: RuntimeTypeSignature = receiverSigOpt.get
 
   def getInstantiatedTypeUnsafe: Type = instantiatedTypeOpt.get
-  
+
   def getFieldUnsafe: Field = getReceiverSigUnsafe.fields.apply(fieldId)
 
   def markUnresolvable(): Unit = {
