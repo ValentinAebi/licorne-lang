@@ -142,7 +142,7 @@ final class MeetJoinComputer(
               }
 
               for (tpe <- nonNullDealiasedTypes) {
-                val refType = tpe.withTypeVarsExpanded.asRefinedType(using globalValuesContext)
+                val refType = tpe.withTypeVarsExpanded.asRefinedType(using globalValuesContext).flattenedRefinement
                 dispatch(refType.baseType)
                 predicates.addOne(refType.predicateAsSetOfConjuncts)
               }
