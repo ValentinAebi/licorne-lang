@@ -85,10 +85,7 @@ trait TypesConverter {
       if kinds.size == 1 then kinds.head
       else REFERENCE
     case IntersectionType(types) =>
-      types.find(_.isInstanceOf[PrimitiveType]) match {
-        case Some(primType) => kindFor(primType)
-        case None => kindFor(types.head)
-      }
+      types.map(kindFor).find(_ != REFERENCE).getOrElse(REFERENCE)
     case ternaryType: TernaryType => kindFor(ternaryType.toUnion)
     case tpe: (NamedType | ClosureType) => REFERENCE
     case RefinedType(baseType, predicate) => kindFor(baseType)
