@@ -31,14 +31,12 @@
     - [`licorne.collections`](#licornecollections)
     - [`licorne.io`](#licorneio)
 
----
 
 ## Disclaimer
 Licorne is an early stage research language. Its implementation probably contains a fair amount of bugs. 
 Furthermore, the language is subject to frequent changes, and it's possible that the 
 language tour does not stay completely up-to-date when the language evolves.
 
----
 
 ## Design principles
 
@@ -51,23 +49,20 @@ properties, expressed as refinement types. Its core design principles are as fol
 - **Expressive types**: types can be refined using arbitrary properties, as long as they are provably pure.
 - **Flow-sensitivity** is the general case (not a special case like Kotlin's smart-casts): 
 types are assigned to variable occurrences rather than to variables themselves.
+It's worth noting that Licorne's type-checker runs on a (control-flow preserving) SSA intermediate representation 
+rather than an AST as in classic compilers.
 - **Style-agnosticism**: Licorne should, to the extent to which this is possible, be able to reason 
 about any reasonable way of writing a piece of code, rather than only supporting a specific style. The most 
 obvious example is that imperative patterns like loops are supported even in the presence of refinements, 
 rather than enforcing a purely functional style.
-- **Low rigidity and annotation overhead**: developers should be able to write, modify, read, and understand code 
-easily, without having to rely on an AI agent every time they touch the codebase. The code should thus not be cluttered 
-with annotations and assertions that make the code harder to read and need to be updated on every change in the 
-neighboring code. Type inference should aim to infer most types, but its aggressivity should be limited to avoid 
-nonsensical types in error messages when typing fails.
-
-It's worth noting that Licorne's type-checker runs on a (control-flow preserving) SSA intermediate representation 
-rather than an AST as in classic compilers.
+- **Low rigidity and annotation overhead**: code should be easy to write, read, and modify. The number of required
+type annotations should be kept small thanks to inference, to keep the code readable (refinement types can be verbose)
+and easy to update (without having to update type annotations on every change in the code). Type inference
+should be limited only to avoid nonsensical error messages and to keep type-checking times reasonably low.
 
 As a rule of thumb, if you know Kotlin and recognize a Kotlin construct in Licorne, then it probably 
 works the same way.
 
----
 
 ## Language features
 
@@ -421,7 +416,6 @@ This mechanism is very restrictive as it lacks an escape analysis mechanism (e.g
 method is not allowed even if it is never leaked). We plan to improve it in the future, but it already covers 
 a significant number of cases in a straightforward manner.
 
----
 
 ## Integer handling modes
 
@@ -430,7 +424,6 @@ as mathematical integers and encodes them to the `Int` sort when querying the SM
 option to check overflows at compile-time by encoding integers to bitvectors (`-smt-int=bitvec`). This option is 
 experimental and largely untested, and should not be used for now.
 
----
 
 ## Overview of the standard library
 
@@ -448,7 +441,7 @@ with refined signatures to verify some properties (mainly index bounds)
 ### `licorne.collections`
 The standard library currently provides two implementations of sequences: `ArrayList` (mutable) and `LList` (immutable).
 It also provides a simple but inefficient implementation of (mutable) sets and maps: `LinearSet`, `LinearMap`.
-`HashSet` and `HashMap`, among others, are planned.
+`HashSet` and `HashMap` should be added in the future.
 
 ### `licorne.io`
 Primitives to access the console and read and write files. Some parts are written in Java, with a Licorne facade.
