@@ -13,7 +13,7 @@ import compiler.pipeline.CompilationStep
 import compiler.reasoning.FormulasSimplification.simplifyFormula
 import compiler.reporting.Errors.ErrorReporter
 import compiler.reporting.Position
-import compiler.reasoning.{CounterexampleBox, MeetJoinComputer, SimplifiedType, Solver}
+import compiler.reasoning.{CounterexampleBox, FormulasSimplification, MeetJoinComputer, SimplifiedType, Solver}
 import compiler.stdlib.StdLib
 import compiler.typing.Typer
 import compiler.typing.contexts.SubtypingContext.DowncastTargetCheckResult.{CanDowncast, CannotDowncast}
@@ -234,42 +234,56 @@ final class SubtypingContext(
   }
 
   def canProveHasType(subject: Formula, knownTypeRaw: Type, targetTypeRaw: Type, scope: Scope)
-                     (using typeParamsCtx: TypeParamsContext, typer: Typer, dealiasingCtx: DealiasingContext): Boolean = solver.onNewFrame {
+                     (using typeParamsCtx: TypeParamsContext, typer: Typer, dealiasingCtx: DealiasingContext): Boolean = {
     given SubtypeCheckingMode = CheckOnly
 
-    subject match {
-      case subject: IdValue =>
-        for (p <- proxyStore.getIdValProxiesChain(subject)) {
-          solver.assertEq(subject, p, SimplifiedType.from(knownTypeRaw))
-        }
-      case _ => ()
-    }
+    // fast strategy
     val knownType = expandIfTypeParam(_.upperBoundOpt)(expandNullables(dealiasingCtx.dealiasType(knownTypeRaw, dealiasOpaque = true))).withTypeVarsExpanded
     val targetType = expandIfTypeParam(_.lowerBoundOpt)(expandNullables(dealiasingCtx.dealiasType(targetTypeRaw, dealiasOpaque = true))).withTypeVarsExpanded
-    for (t <- knownType.breakdownIfIntersection) {
-      solver.takeType(subject, t.asRefinedType)
+    val targetTypeAsRefinement = targetType.asRefinedType
+    if (isSubtype(knownType, targetTypeAsRefinement.baseType)) {
+      val substPred = targetTypeAsRefinement.predicate.substitute(itValue, proxyStore.developDeep(subject))
+      FormulasSimplification.eval(substPred) match {
+        case Some(BoolConst(cst)) =>
+          return cst
+        case _ => ()
+      }
     }
-    sendCtxInfoToSolver(knownType.formulaDependencies, scope)
-    sendCtxInfoToSolver(targetType.formulaDependencies, scope)
-    targetType match {
-      case IntRangeType(lowerBoundOpt, upperBoundOpt) =>
-        isSubtype(knownType, IntType)
-          && lowerBoundOpt.forall(solver.canProveLeq(_, subject))
-          && upperBoundOpt.forall(solver.canProveLeq(subject, _))
-      case refinedType: RefinedType =>
-        val RefinedType(baseType, predicate) = refinedType.flattenedRefinement
-        isSubtype(knownType, baseType) && solver.canProve(predicate.substitute(itValue, subject))
-      case UnionType(types) =>
-        types.exists(canProveHasType(subject, knownType, _, scope))
-      case TernaryType(cond, left, right) =>
-        lazy val isLeft = solver.canProve(cond)
-        lazy val isRight = solver.canDisprove(cond)
-        lazy val canProveLeft = canProveHasType(subject, knownType, left, scope)
-        lazy val canProveRight = canProveHasType(subject, knownType, right, scope)
-        isLeft && canProveLeft || isRight && canProveRight || canProveLeft && canProveRight
-      case IntersectionType(types) =>
-        types.forall(canProveHasType(subject, knownType, _, scope))
-      case _ => false
+
+    // full SMT based strategy
+    solver.onNewFrame {
+      subject match {
+        case subject: IdValue =>
+          for (p <- proxyStore.getIdValProxiesChain(subject)) {
+            solver.assertEq(subject, p, SimplifiedType.from(knownTypeRaw))
+          }
+        case _ => ()
+      }
+      for (t <- knownType.breakdownIfIntersection) {
+        solver.takeType(subject, t.asRefinedType)
+      }
+      sendCtxInfoToSolver(knownType.formulaDependencies, scope)
+      sendCtxInfoToSolver(targetType.formulaDependencies, scope)
+      targetType match {
+        case IntRangeType(lowerBoundOpt, upperBoundOpt) =>
+          isSubtype(knownType, IntType)
+            && lowerBoundOpt.forall(solver.canProveLeq(_, subject))
+            && upperBoundOpt.forall(solver.canProveLeq(subject, _))
+        case refinedType: RefinedType =>
+          val RefinedType(baseType, predicate) = refinedType.flattenedRefinement
+          isSubtype(knownType, baseType) && solver.canProve(predicate.substitute(itValue, subject))
+        case UnionType(types) =>
+          types.exists(canProveHasType(subject, knownType, _, scope))
+        case TernaryType(cond, left, right) =>
+          lazy val isLeft = solver.canProve(cond)
+          lazy val isRight = solver.canDisprove(cond)
+          lazy val canProveLeft = canProveHasType(subject, knownType, left, scope)
+          lazy val canProveRight = canProveHasType(subject, knownType, right, scope)
+          isLeft && canProveLeft || isRight && canProveRight || canProveLeft && canProveRight
+        case IntersectionType(types) =>
+          types.forall(canProveHasType(subject, knownType, _, scope))
+        case _ => false
+      }
     }
   }
 
