@@ -23,7 +23,7 @@ to contain bugs. You're of course still welcome to try it out!
 
 ## Code examples
 
-Example program: [toy calculator](https://github.com/ValentinAebi/licorne-calculator-example)
+Example programs: [toy calculator](https://github.com/ValentinAebi/licorne-calculator-example), [sudoku solver](https://github.com/ValentinAebi/licorne-sudoku-example)
 
 More code examples can be found in the test resource directories 
 [here (typecheck tests)](licorne-compiler/src/test/res/analyzer-tests) and 
