@@ -44,9 +44,13 @@ Licorne is an experimental general-purpose language that integrates lightweight 
 aiming to stay easy to use for non-experts of formal methods. Its design draws ideas from 
 Kotlin (it also inherits most of Kotlin's syntax), Scala, and to a lesser extent Java and Rust. Licorne aims 
 at generalizing Kotlin's mechanisms like smart casts and non-nullable types to enforce more complex 
-properties, expressed as refinement types. Its core design principles are as follows:
+properties, expressed as refinement types.
+
+Licorne's core design principles are as follows:
 
 - **Expressive types**: types can be refined using arbitrary properties, as long as they are provably pure.
+Types should not only prevent bugs, they are also a form of formal documentation that is checked against the actual
+implementation of every class and method.
 - **Flow-sensitivity** is the general case (not a special case like Kotlin's smart-casts): 
 types are assigned to variable occurrences rather than to variables themselves.
 It's worth noting that Licorne's type-checker runs on a (control-flow preserving) SSA intermediate representation 
@@ -56,12 +60,9 @@ about any reasonable way of writing a piece of code, rather than only supporting
 obvious example is that imperative patterns like loops are supported even in the presence of refinements, 
 rather than enforcing a purely functional style.
 - **Low rigidity and annotation overhead**: code should be easy to write, read, and modify. The number of required
-type annotations should be kept small thanks to inference, to keep the code readable (refinement types can be verbose)
+type annotations should be kept small thanks to type inference, to keep the code readable (refinement types can be verbose)
 and easy to update (without having to update type annotations on every change in the code). Type inference
 should be limited only to avoid nonsensical error messages and to keep type-checking times reasonably low.
-
-As a rule of thumb, if you know Kotlin and recognize a Kotlin construct in Licorne, then it probably 
-works the same way.
 
 
 ## Language features
