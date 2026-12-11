@@ -1,7 +1,7 @@
 package compiler.typing.phases
 
 import compiler.datastructures.Graph
-import compiler.identifiers.{FunOrVarId, ConstructorFunId, TypeIdentifier}
+import compiler.identifiers.{ConstructorFunId, FunOrVarId, TypeIdentifier}
 import compiler.irs.ircorne.Formulas
 import compiler.irs.ircorne.Formulas.{IdValue, NamedIdValue}
 import compiler.lang.{RuntimeTypeSignature, Types, UserInstantiableTypeSig}
@@ -12,6 +12,7 @@ import compiler.program.Program
 import compiler.reasoning.Solver.TimeoutConfig
 import compiler.reporting.Errors.ErrorReporter
 import compiler.reasoning.{CounterexampleBox, IntHandlingMode, Reasoning, Solver}
+import compiler.runners.StatsCollector
 import compiler.typing.contexts.*
 import compiler.typing.{HeapVarsTypeStore, SubtypingInfo, TypeCandidatesStore, Typer}
 import compiler.valproxies.ProxyStore
@@ -28,6 +29,7 @@ final class TypeAliasesAnalyzer(
                                  typeCandidatesStore: TypeCandidatesStore,
                                  heapVarsTypeStore: HeapVarsTypeStore,
                                  er: ErrorReporter,
+                                 statsCollectorOpt: Option[StatsCollector],
                                  counterExBoxOpt: Option[CounterexampleBox]
                                ) extends CompilerStep[(Program, SubtypingInfo), (Program, SubtypingInfo)] {
 
@@ -43,7 +45,7 @@ final class TypeAliasesAnalyzer(
     er.displayAndTerminateIfErrors()
 
     val oldDealiasingCtx = DealiasingContext(programOld.typeAliases)
-    val programNew = Reasoning.usingFreshReasoningToolkit(ihm, timeoutConfig, oldDealiasingCtx, resolutionCtx, proxyStore, programOld.globalValuesContext, counterExBoxOpt, er) { solver =>
+    val programNew = Reasoning.usingFreshReasoningToolkit(ihm, timeoutConfig, oldDealiasingCtx, resolutionCtx, proxyStore, programOld.globalValuesContext, counterExBoxOpt, er, statsCollectorOpt) { solver =>
       SubtypingContext(subtypingGraph, flattenedSupertypesSubstitutions, oldDealiasingCtx, resolutionCtx, solver, proxyStore, globalValsCtx, er, counterExBoxOpt)
     } { (solver, subtypingCtx, simplifier, meetJoin, absInt) =>
 

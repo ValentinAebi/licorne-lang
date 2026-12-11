@@ -6,6 +6,7 @@ import compiler.pipeline.TasksPipelines
 import compiler.pipeline.TasksPipelines.PhaseTimingMode
 import compiler.reasoning.Solver.TimeoutConfig
 import compiler.reasoning.{ArithIntMode, BvInt32Mode, CounterexampleBox, IntHandlingMode}
+import compiler.reporting.Errors.cmdLineExitCode
 import compiler.setup.EnvironmentVariables
 
 import java.nio.file.{Files, InvalidPathException, Path, Paths}
@@ -16,11 +17,10 @@ object Main {
 
   private val defaultSrcDir = "./src"
   private val defaultClassOutDir = "./classes"
-  private val cmdLineExitCode = -22
 
   private type MutArgsMap = mutable.Map[String, Option[String]]
 
-  def main(args: Array[String]): Unit = {
+  def main(args: Array[String]): Unit = try {
     val cmdLine = args.mkString(" ")
     try {
       val (action, pathStrs) = parseCmdLine(splitAtSpacesExceptBetweenBrackets(cmdLine))
@@ -30,6 +30,9 @@ object Main {
     } catch {
       case e: InvalidPathException => error(e.getMessage)
     }
+  } catch {
+    case CompilerExitSignal(exitCode) =>
+      System.exit(exitCode)
   }
 
   private def extractAllPaths(pathStrs: List[String]): List[Path] = {
@@ -81,8 +84,7 @@ object Main {
             case Some(licHome) => s"${EnvironmentVariables.licorneHome} is set and points to $licHome"
             case None => s"${EnvironmentVariables.licorneHome} is not set"
           })
-          System.exit(0)
-          throw new AssertionError() // should never happen because exit occurred before
+          throw CompilerExitSignal(cmdLineExitCode)
         }
         val (args, filesRaw) = tail.span(_.startsWith("-"))
         val files = if filesRaw.isEmpty && Files.exists(currentWorkingDir().resolve(defaultSrcDir)) then List(defaultSrcDir) else filesRaw
@@ -177,33 +179,15 @@ object Main {
     }
   }
 
-  private def getIndentGranularityArg(argsMap: MutArgsMap): Int = {
-    val argStr = getValuedArg("indent", argsMap, Some("2"))
-    val indent = argStr.toIntOption.getOrElse(error(s"could not convert $argStr to an integer"))
-    if (indent <= 0) {
-      error("indent must be positive")
-    }
-    indent
-  }
-
   private def getPkgCheckDir(argsMap: MutArgsMap): Option[Path] = {
     val arg = getValuedArg("project-src-root", argsMap, Some(defaultSrcDir))
     Option.when(arg != "NONE")(Paths.get(arg))
   }
-  
-  private def getTimingModeArg(argsMap: MutArgsMap): PhaseTimingMode = {
-    
-    def mkTimingString(time: Long, phaseName: String): String = s"$phaseName: $time ms"
-    
-    val arg = getValuedArg("timing", argsMap, Some(""))
-    arg match {
-      case "" => PhaseTimingMode.DontTime
-      case "STDOUT" => PhaseTimingMode.Time((time, phaseName) => println(mkTimingString(time, phaseName)))
-      case "STDERR" => PhaseTimingMode.Time((time, phaseName) => System.err.println(mkTimingString(time, phaseName)))
-      // TODO allow writing timing to file?
-      case arg => error("unrecognized value for timing argument")
-    }
-  }
+
+  private def getTimingModeArg(argsMap: MutArgsMap): PhaseTimingMode =
+    if getUnvalArg("timing", argsMap)
+    then PhaseTimingMode.Time((time, phaseName) => println(s"$phaseName: $time ms"))
+    else PhaseTimingMode.DontTime
 
   private def getCounterExBoxArg(argsMap: MutArgsMap): Option[CounterexampleBox] = {
     Option.when(getUnvalArg("counter-ex", argsMap))(new CounterexampleBox)
@@ -217,6 +201,9 @@ object Main {
     }
     if arrayStr == emptyArrStr then Array.empty else arrayStr.tail.init.split(' ')
   }
+
+  private def getStatsCollectorOpt(argsMap: MutArgsMap): Option[StatsCollector] =
+    Option.when(getUnvalArg("stats", argsMap))(new StatsCollector)
 
   private def currentWorkingDir(): Path = Paths.get("").toAbsolutePath
 
@@ -240,10 +227,15 @@ object Main {
       val stdLibSources = collectStdLib(stdLibRoot)
       val pkgCheckRootDir = getPkgCheckDir(argsMap)
       val timingMode = getTimingModeArg(argsMap)
-      val compiler = TasksPipelines.compiler(outDirPath, stdLibRoot, isDir, ihm, timeoutConfig, counterExBoxOpt, pkgCheckRootDir, timingMode)
+      val statsCollectorOpt = getStatsCollectorOpt(argsMap)
+      val compiler = TasksPipelines.compiler(outDirPath, stdLibRoot, isDir, ihm, timeoutConfig, counterExBoxOpt, pkgCheckRootDir, timingMode, statsCollectorOpt)
       val programArgs = getProgramArgsArg(argsMap)
       reportUnknownArgsIfAny(argsMap)
-      val mainClasses = compiler.apply(sources ++ stdLibSources)
+      val mainClasses = try {
+        compiler.apply(sources ++ stdLibSources)
+      } finally {
+        statsCollectorOpt.foreach(println)
+      }
       if (mainClasses.isEmpty) {
         error("no main class found")
       } else if (mainClasses.size >= 2) {
@@ -271,9 +263,14 @@ object Main {
       val stdLibSources = collectStdLib(stdLibRoot)
       val pkgCheckRootDir = getPkgCheckDir(argsMap)
       val timingMode = getTimingModeArg(argsMap)
-      val compiler = TasksPipelines.compiler(outDirPath, stdLibRoot, irDir, ihm, timeoutConfig, counterExBoxOpt, pkgCheckRootDir, timingMode)
+      val statsCollectorOpt = getStatsCollectorOpt(argsMap)
+      val compiler = TasksPipelines.compiler(outDirPath, stdLibRoot, irDir, ihm, timeoutConfig, counterExBoxOpt, pkgCheckRootDir, timingMode, statsCollectorOpt)
       reportUnknownArgsIfAny(argsMap)
-      compiler.apply(sources ++ stdLibSources)
+      try {
+        compiler.apply(sources ++ stdLibSources)
+      } finally {
+        statsCollectorOpt.foreach(println)
+      }
     }
   }
 
@@ -290,9 +287,14 @@ object Main {
       val stdLibSources = collectStdLib(stdLibRoot)
       val pkgCheckRootDir = getPkgCheckDir(argsMap)
       val timingMode = getTimingModeArg(argsMap)
-      val typeChecker = TasksPipelines.typeChecker(irDir, ihm, timeoutConfig, counterExBoxOpt, stdLibRoot, pkgCheckRootDir, timingMode)
+      val statsCollectorOpt = getStatsCollectorOpt(argsMap)
+      val typeChecker = TasksPipelines.typeChecker(irDir, ihm, timeoutConfig, counterExBoxOpt, stdLibRoot, pkgCheckRootDir, timingMode, statsCollectorOpt)
       reportUnknownArgsIfAny(argsMap)
-      typeChecker.apply(sources ++ stdLibSources)
+      try {
+        typeChecker.apply(sources ++ stdLibSources)
+      } finally {
+        statsCollectorOpt.foreach(println)
+      }
       println("typecheck: done")
     }
   }
@@ -308,10 +310,7 @@ object Main {
 
   private def error(msg: String): Nothing = {
     System.err.println(msg)
-    System.exit(cmdLineExitCode)
-
-    // should never happen
-    throw new AssertionError()
+    throw CompilerExitSignal(cmdLineExitCode)
   }
 
   private def reportUnknownArgsIfAny(argsMap: MutArgsMap): Unit = {
@@ -337,7 +336,8 @@ object Main {
          |       -licorne-root: optional, root directory for Licorne standard library (default is ${EnvironmentVariables.licorneHome})
          |       -args=[...]: optional, arguments to be passed to the executed program (e.g. -args=[foo bar baz])
          |       -project-src-root=...|NONE: optional, source root directory for package name checks (default is $defaultSrcDir, NONE means no package name checks)
-         |       -timing=STDOUT|STDERR: time compiler phases and write output to stdout or stderr
+         |       -timing: time compiler phases
+         |       -stats: displays some statistics about the compiled program (LOC, IR nodes, SMT queries)
          |compile: compile the program
          | args: -out-dir=...: optional, directory where to write the compiled class files (default is $defaultClassOutDir)
          |       -ir-dir=...: optional, directory where to write the IR representation of the program (not written by default)
@@ -347,14 +347,16 @@ object Main {
          |       -counter-ex: displays the counter-examples found by the SMT solver
          |       -licorne-root: optional, root directory for Licorne standard library (default is ${EnvironmentVariables.licorneHome})
          |       -project-src-root=...|NONE: optional, source root directory for package name checks (default is $defaultSrcDir, NONE means no package name checks)
-         |       -timing=STDOUT|STDERR: time compiler phases and write output to stdout or stderr
+         |       -timing: time compiler phases
+         |       -stats: displays some statistics about the compiled program (LOC, IR nodes, SMT queries)
          |typecheck: parse and typecheck the program
          | args: -ir-dir=...: optional, directory where to write the IR representation of the program (not written by default)
          |       -smt-int=arith|bitvec: optional, integer handling mode by the SMT solver (default is arith)
          |       -counter-ex: displays the counter-examples found by the SMT solver
          |       -licorne-root: optional, root directory for Licorne standard library (default is ${EnvironmentVariables.licorneHome})
          |       -project-src-root=...|NONE: optional, source root directory for package name checks (default is $defaultSrcDir, NONE means no package name checks)
-         |       -timing=STDOUT|STDERR: time compiler phases and write output to stdout or stderr
+         |       -timing: time compiler phases
+         |       -stats: displays some statistics about the compiled program (LOC, IR nodes, SMT queries)
          |help: displays help (this)
          |""".stripMargin)
   }

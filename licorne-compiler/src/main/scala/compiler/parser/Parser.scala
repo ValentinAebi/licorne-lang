@@ -14,11 +14,12 @@ import compiler.lang.Keyword.*
 import compiler.lang.Types.PrimitiveType
 import compiler.lang.Types.PrimitiveType.{DoubleType, IntType}
 import compiler.parser.primitives.{BinaryOperatorsParser, ParsingIterator, ParsingMismatchSignal}
+import compiler.runners.StatsCollector
 
 import scala.compiletime.uninitialized
 import scala.util.boundary
 
-final class Parser(er: ErrorReporter) extends CompilerStep[(List[PositionedToken], String), Source] {
+final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector]) extends CompilerStep[(List[PositionedToken], String), Source] {
   private implicit val implErrorReporter: ErrorReporter = er
   private var parsingIterator: ParsingIterator = uninitialized
 
@@ -728,8 +729,9 @@ final class Parser(er: ErrorReporter) extends CompilerStep[(List[PositionedToken
     } else {
       parsingIterator = ParsingIterator.from(positionedTokens)
       try {
-        val srcUnit = source.extract(parsingIterator)
-        srcUnit.setName(srcName)
+        val srcUnit = source.extract(parsingIterator).setName(srcName)
+        statsCollectorOpt.foreach(_.scanSource(srcUnit))
+        srcUnit
       } catch {
         case ParsingMismatchSignal() => Source(None, List.empty, List.empty)
       }

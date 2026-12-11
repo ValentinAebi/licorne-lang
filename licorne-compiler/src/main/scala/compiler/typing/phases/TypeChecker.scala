@@ -15,6 +15,7 @@ import compiler.reasoning.*
 import compiler.reasoning.Solver.TimeoutConfig
 import compiler.reporting.Errors.ErrorReporter
 import compiler.reporting.Position
+import compiler.runners.StatsCollector
 import compiler.stdlib.StdLib
 import compiler.typing.*
 import compiler.typing.contexts.*
@@ -31,6 +32,7 @@ final class TypeChecker(
                          typeCandidatesStore: TypeCandidatesStore,
                          heapVarsTypeStore: HeapVarsTypeStore,
                          er: ErrorReporter,
+                         statsCollectorOpt: Option[StatsCollector],
                          counterExBoxOpt: Option[CounterexampleBox],
                          handleErrors: ErrorReporter => Unit = _.displayAndTerminateIfErrors()
                        ) extends CompilerStep[(Program, SubtypingInfo), (Program, SubtypingInfo)] {
@@ -46,7 +48,7 @@ final class TypeChecker(
 
     val resolCtx = ResolutionContext(program, er)
 
-    Reasoning.usingFreshReasoningToolkit(ihm, timeoutConfig, dealiasingCtx, resolCtx, proxyStore, program.globalValuesContext, counterExBoxOpt, er) { solver =>
+    Reasoning.usingFreshReasoningToolkit(ihm, timeoutConfig, dealiasingCtx, resolCtx, proxyStore, program.globalValuesContext, counterExBoxOpt, er, statsCollectorOpt) { solver =>
       SubtypingContext(subtypingGraph, flattenedSupertypesSubstitutions, dealiasingCtx, resolCtx, solver, proxyStore, globalValsCtx, er, counterExBoxOpt)
     } { (solver, subtypingCtx, simplifier, meetJoin, absInt) =>
 

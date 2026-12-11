@@ -12,6 +12,7 @@ import compiler.program.Program
 import compiler.reasoning.Solver.TimeoutConfig
 import compiler.reporting.Errors.ErrorReporter
 import compiler.reasoning.{CounterexampleBox, IntHandlingMode, Reasoning, Solver}
+import compiler.runners.StatsCollector
 import compiler.typing.contexts.SubtypingContext.SubtypeCheckingMode.CheckOnly
 import compiler.typing.{OverridesStore, SubtypingInfo}
 import compiler.typing.contexts.SubtypingContext.SupertypesSubst
@@ -27,6 +28,7 @@ final class OverridesChecker(
                               proxyStore: ProxyStore,
                               overridesStore: OverridesStore,
                               er: ErrorReporter,
+                              statsCollectorOpt: Option[StatsCollector],
                               counterExBoxOpt: Option[CounterexampleBox],
                               handleErrors: ErrorReporter => Unit = _.displayAndTerminateIfErrors()
                             ) extends CompilerStep[(Program, SubtypingInfo), (Program, SubtypingInfo)] {
@@ -40,7 +42,7 @@ final class OverridesChecker(
 
     val dealiasingCtx = DealiasingContext(program.typeAliases)
     val resolCtx = ResolutionContext(program, er)
-    Reasoning.usingFreshSolver(ihm, timeoutConfig, dealiasingCtx, resolCtx, globalValsCtx, proxyStore, counterExBoxOpt, er) { solver =>
+    Reasoning.usingFreshSolver(ihm, timeoutConfig, dealiasingCtx, resolCtx, globalValsCtx, proxyStore, counterExBoxOpt, er, statsCollectorOpt) { solver =>
       val resolutionCtx = ResolutionContext(program, er)
       val subtypingCtx = SubtypingContext(subtypingGraph, flattenedSubtypingMaps, dealiasingCtx, resolutionCtx, solver, proxyStore, globalValsCtx, er, counterExBoxOpt)
       analyzeOverrides(flattenedSubtypingMaps, resolutionCtx, subtypingCtx, dealiasingCtx, solver)

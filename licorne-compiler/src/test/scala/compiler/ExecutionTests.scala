@@ -62,7 +62,7 @@ class ExecutionTests(programDirName: String) {
 
     val mainClasses = try {
       TasksPipelines
-        .compiler(testOutSubdirPath, TestDirectories.stdLibRootPath, Some(testOutSubdirPath), ArithIntMode, timeoutConfig, None, None, PhaseTimingMode.DontTime, er)
+        .compiler(testOutSubdirPath, TestDirectories.stdLibRootPath, Some(testOutSubdirPath), ArithIntMode, timeoutConfig, None, None, PhaseTimingMode.DontTime, None, er)
         .apply(srcFiles ++ TestDirectories.loadStdLib())
     } catch {
       case e: Throwable =>

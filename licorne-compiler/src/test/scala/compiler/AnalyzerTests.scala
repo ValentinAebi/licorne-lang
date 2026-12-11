@@ -122,15 +122,15 @@ class AnalyzerTests(fileName: String) {
     val heapVarsTypeStore = HeapVarsTypeStore()
     val er = ErrorReporter(errorsConsumer, exitCalled)
     val counterExBoxOpt = Option.empty[CounterexampleBox]
-    val pipeline = TasksPipelines.multiFrontEnd(er)
+    val pipeline = TasksPipelines.multiFrontEnd(er, None)
       .andThen(ImportsScanner())
-      .andThen(IRcorneGenerator(typeVarsCtx, proxyStore, typeCandidatesStore, new ClosuresNamer, er, Paths.get(testRootPathStr), srcRootForPkgMismatchCheckOpt = None))
+      .andThen(IRcorneGenerator(typeVarsCtx, proxyStore, typeCandidatesStore, new ClosuresNamer, er, None, Paths.get(testRootPathStr), srcRootForPkgMismatchCheckOpt = None))
       .andThen(SubtypingChecker(proxyStore, er))
-      .andThen(TypeAliasesAnalyzer(ihm, timeoutConfig, typeVarsCtx, proxyStore, typeCandidatesStore, heapVarsTypeStore, er, counterExBoxOpt))
-      .andThen(DeclarationsChecker(ihm, timeoutConfig, typeVarsCtx, proxyStore, typeCandidatesStore, heapVarsTypeStore, er, counterExBoxOpt))
-      .andThen(TypeCandidatesInferrer(ihm, timeoutConfig, proxyStore, typeCandidatesStore, typeVarsCtx, counterExBoxOpt, er))
-      .andThen(TypeChecker(ihm, timeoutConfig, typeVarsCtx, proxyStore, typeCandidatesStore, heapVarsTypeStore, er, counterExBoxOpt))
-      .andThen(OverridesChecker(ihm, timeoutConfig, proxyStore, new OverridesStore, er, counterExBoxOpt))
+      .andThen(TypeAliasesAnalyzer(ihm, timeoutConfig, typeVarsCtx, proxyStore, typeCandidatesStore, heapVarsTypeStore, er, None, counterExBoxOpt))
+      .andThen(DeclarationsChecker(ihm, timeoutConfig, typeVarsCtx, proxyStore, typeCandidatesStore, heapVarsTypeStore, er, None, counterExBoxOpt))
+      .andThen(TypeCandidatesInferrer(ihm, timeoutConfig, proxyStore, typeCandidatesStore, typeVarsCtx, counterExBoxOpt, er, None))
+      .andThen(TypeChecker(ihm, timeoutConfig, typeVarsCtx, proxyStore, typeCandidatesStore, heapVarsTypeStore, er, None, counterExBoxOpt))
+      .andThen(OverridesChecker(ihm, timeoutConfig, proxyStore, new OverridesStore, er, None, counterExBoxOpt))
     try {
       pipeline.apply(srcFiles ++ TestDirectories.loadStdLib())
     } catch {

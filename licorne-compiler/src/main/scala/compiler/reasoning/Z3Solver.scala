@@ -6,6 +6,7 @@ import compiler.lang.Types
 import compiler.lang.Types.*
 import compiler.pipeline.CompilationStep.UnknownCompilationStep
 import compiler.reporting.Errors.{ErrorReporter, Fatal}
+import compiler.runners.StatsCollector
 import compiler.typing.contexts.DealiasingContext
 import compiler.valuesconversion.GlobalValuesContext
 import io.ksmt.KContext
@@ -18,7 +19,17 @@ import kotlin.time.{Duration, DurationKt, DurationUnit}
 import scala.collection.mutable
 
 
-final class Z3Solver[IntSort <: KSort] private[reasoning](kCtx: KContext, kZ3Solver: KZ3Solver, ihm: IntHandlingMode[IntSort], timeoutConfig: Solver.TimeoutConfig, converter: FormulasConverter[IntSort], counterExBoxOpt: Option[CounterexampleBox], er: ErrorReporter) extends Solver {
+final class Z3Solver[IntSort <: KSort] private[reasoning](
+                                                           kCtx: KContext,
+                                                           kZ3Solver: KZ3Solver,
+                                                           ihm: IntHandlingMode[IntSort],
+                                                           timeoutConfig: Solver.TimeoutConfig,
+                                                           converter: FormulasConverter[IntSort],
+                                                           counterExBoxOpt: Option[CounterexampleBox],
+                                                           er: ErrorReporter,
+                                                           statsCollectorOpt: Option[StatsCollector]
+                                                         ) extends Solver {
+
   import converter.{convertBool, convertInt, convertObj}
 
   private var remainingToleratedTimeouts = timeoutConfig.toleratedTimeoutsCnt
@@ -28,11 +39,12 @@ final class Z3Solver[IntSort <: KSort] private[reasoning](kCtx: KContext, kZ3Sol
 
   // useful for debugging
   private val assertionsStack = mutable.Stack(mutable.LinkedHashSet.empty[KExpr[KBoolSort]])
-  
+
   export converter.acceptingPhisForInts
 
   def check(): KSolverStatus = {
     val status = kZ3Solver.check(DurationKt.toDuration(timeoutSeconds, DurationUnit.SECONDS))
+    statsCollectorOpt.foreach(_.incrementSmtQueriesCnt())
     status match {
       case KSolverStatus.UNKNOWN =>
         timeoutSeconds = (timeoutSeconds / 2) max 1
@@ -51,7 +63,7 @@ final class Z3Solver[IntSort <: KSort] private[reasoning](kCtx: KContext, kZ3Sol
   def checkUnsat(): Boolean = {
     check() match {
       case KSolverStatus.SAT =>
-         counterExBoxOpt.foreach {
+        counterExBoxOpt.foreach {
           _.setModel(kZ3Solver.model())
         }
         false
@@ -264,6 +276,7 @@ final class Z3Solver[IntSort <: KSort] private[reasoning](kCtx: KContext, kZ3Sol
 
   private def doAssert[S <: KSort](kFormula: KExpr[KBoolSort]) = {
     kZ3Solver.assert(kFormula)
+    statsCollectorOpt.foreach(_.incrementSmtAssertionsCnt())
     assertionsStack.head.addOne(kFormula)
   }
 

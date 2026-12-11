@@ -11,6 +11,7 @@ import compiler.program.Program
 import compiler.reasoning.Solver.TimeoutConfig
 import compiler.reasoning.{BvInt32Mode, CounterexampleBox, IntHandlingMode}
 import compiler.reporting.Errors.{ErrorReporter, ExitCode}
+import compiler.runners.{CompilerExitSignal, StatsCollector}
 import compiler.typing.contexts.TypeVariablesContext
 import compiler.typing.phases.*
 import compiler.typing.{HeapVarsTypeStore, OverridesStore, SubtypingInfo, TypeCandidatesStore}
@@ -35,13 +36,14 @@ object TasksPipelines {
                 counterExBoxOpt: Option[CounterexampleBox],
                 srcRootForPkgMismatchCheckOpt: Option[Path],
                 timingMode: PhaseTimingMode,
+                statsCollectorOpt: Option[StatsCollector],
                 er: ErrorReporter = defaultErrorReporter
               ): CompilerStep[List[SourceCodeProvider], List[String]] = {
     given PhaseTimingMode = timingMode
 
     val closuresNamer = new ClosuresNamer
     val overridesStore = new OverridesStore
-    typeCheckerImpl(ihm, timeoutConfig, er, counterExBoxOpt, closuresNamer, overridesStore, irDirectoryPathOpt, stdLibRootPath, srcRootForPkgMismatchCheckOpt)
+    typeCheckerImpl(ihm, timeoutConfig, er, statsCollectorOpt, counterExBoxOpt, closuresNamer, overridesStore, irDirectoryPathOpt, stdLibRootPath, srcRootForPkgMismatchCheckOpt)
       .andThen(Backend(outputDirectoryPath, disableOverflowChecks = ihm.isInstanceOf[BvInt32Mode.type], closuresNamer, overridesStore, er).maybeTimed("bytecode generation"))
       .andThen(CopyAdditionalClasses(outputDirectoryPath, stdLibRootPath).maybeTimed("classes insertion"))
   }
@@ -54,23 +56,25 @@ object TasksPipelines {
                    stdLibRootPath: Path,
                    srcRootForPkgMismatchCheckOpt: Option[Path],
                    timingMode: PhaseTimingMode,
+                   statsCollectorOpt: Option[StatsCollector],
                    er: ErrorReporter = defaultErrorReporter,
                    okReporter: String => Unit = println
                  ): CompilerStep[List[SourceCodeProvider], Unit] = {
-    typeCheckerImpl(ihm, timeoutConfig, er, counterExBoxOpt, new ClosuresNamer, new OverridesStore, irDirectoryPathOpt, stdLibRootPath, srcRootForPkgMismatchCheckOpt)(using timingMode)
+    typeCheckerImpl(ihm, timeoutConfig, er, statsCollectorOpt, counterExBoxOpt, new ClosuresNamer, new OverridesStore, irDirectoryPathOpt, stdLibRootPath, srcRootForPkgMismatchCheckOpt)(using timingMode)
       .andThen(_ => ())
   }
 
-  def multiFrontEnd(er: ErrorReporter): CompilerStep[List[SourceCodeProvider], List[Asts.Source]] =
+  def multiFrontEnd(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector]): CompilerStep[List[SourceCodeProvider], List[Asts.Source]] =
     MultiStep(Lexer(er))
       .andThen(DisplayAndTerminateIfErrors(er))
-      .andThen(MultiStep(Parser(er)))
+      .andThen(MultiStep(Parser(er, statsCollectorOpt)))
       .andThen(DisplayAndTerminateIfErrors(er))
 
   private def typeCheckerImpl(
                                ihm: IntHandlingMode[?],
                                timeoutConfig: TimeoutConfig,
                                er: ErrorReporter,
+                               statsCollectorOpt: Option[StatsCollector],
                                counterExBoxOpt: Option[CounterexampleBox],
                                closuresNamer: ClosuresNamer,
                                overridesStore: OverridesStore,
@@ -82,22 +86,22 @@ object TasksPipelines {
     val proxyStore = ProxyStore()
     val typeCandidatesStore = TypeCandidatesStore()
     val heapVarsTypeStore = HeapVarsTypeStore()
-    multiFrontEnd(er).maybeTimed("frontend")
+    multiFrontEnd(er, statsCollectorOpt).maybeTimed("frontend")
       .andThen(ImportsScanner().maybeTimed("imports scanning"))
-      .andThen(IRcorneGenerator(typeVarsCtx, proxyStore, typeCandidatesStore, closuresNamer, er, stdLibRootPath, srcRootForPkgMismatchCheckOpt).maybeTimed("ircorne generation"))
+      .andThen(IRcorneGenerator(typeVarsCtx, proxyStore, typeCandidatesStore, closuresNamer, er, statsCollectorOpt, stdLibRootPath, srcRootForPkgMismatchCheckOpt).maybeTimed("ircorne generation"))
       .andThen(MaybePrintIRcorne("ir1-after-ir-gen.ircorne", proxyStore, typeCandidatesStore, identity, er, irDirPathOpt))
       .andThen(SubtypingChecker(proxyStore, er).maybeTimed("subtyping analysis"))
       .andThen(MaybePrintIRcorne("ir2-after-subtyping-check.ircorne", proxyStore, typeCandidatesStore, (program, subtypingInfo) => program, er, irDirPathOpt))
-      .andThen(TypeAliasesAnalyzer(ihm, timeoutConfig, typeVarsCtx, proxyStore, typeCandidatesStore, heapVarsTypeStore, er, counterExBoxOpt).maybeTimed("type aliases analysis"))
+      .andThen(TypeAliasesAnalyzer(ihm, timeoutConfig, typeVarsCtx, proxyStore, typeCandidatesStore, heapVarsTypeStore, er, statsCollectorOpt, counterExBoxOpt).maybeTimed("type aliases analysis"))
       .andThen(MaybePrintIRcorne("ir3-after-typealiases-analysis.ircorne", proxyStore, typeCandidatesStore, (program, subtypingInfo) => program, er, irDirPathOpt))
-      .andThen(DeclarationsChecker(ihm, timeoutConfig, typeVarsCtx, proxyStore, typeCandidatesStore, heapVarsTypeStore, er, counterExBoxOpt).maybeTimed("declarations analysis"))
+      .andThen(DeclarationsChecker(ihm, timeoutConfig, typeVarsCtx, proxyStore, typeCandidatesStore, heapVarsTypeStore, er, statsCollectorOpt, counterExBoxOpt).maybeTimed("declarations analysis"))
       .andThen(MaybePrintIRcorne("ir4-after-decl-check.ircorne", proxyStore, typeCandidatesStore, (program, subtypingInfo) => program, er, irDirPathOpt))
-      .andThen(TypeCandidatesInferrer(ihm, timeoutConfig, proxyStore, typeCandidatesStore, typeVarsCtx, counterExBoxOpt, er).maybeTimed("type candidates inference"))
+      .andThen(TypeCandidatesInferrer(ihm, timeoutConfig, proxyStore, typeCandidatesStore, typeVarsCtx, counterExBoxOpt, er, statsCollectorOpt).maybeTimed("type candidates inference"))
       .andThen(MaybePrintIRcorne("ir5-after-candidates-inference.ircorne", proxyStore, typeCandidatesStore, (program, subtypingInfo) => program, er, irDirPathOpt))
-      .andThen(TypeChecker(ihm, timeoutConfig, typeVarsCtx, proxyStore, typeCandidatesStore, heapVarsTypeStore, er, counterExBoxOpt, handleErrors = _ => ()).maybeTimed("type checking"))
+      .andThen(TypeChecker(ihm, timeoutConfig, typeVarsCtx, proxyStore, typeCandidatesStore, heapVarsTypeStore, er, statsCollectorOpt, counterExBoxOpt, handleErrors = _ => ()).maybeTimed("type checking"))
       .andThen(MaybePrintIRcorne("ir6-after-typecheck.ircorne", proxyStore, typeCandidatesStore, (program, subtypingInfo) => program, er, irDirPathOpt))
       .andThen(DisplayAndTerminateIfErrors(er))
-      .andThen(OverridesChecker(ihm, timeoutConfig, proxyStore, overridesStore, er, counterExBoxOpt).maybeTimed("overrides analysis"))
+      .andThen(OverridesChecker(ihm, timeoutConfig, proxyStore, overridesStore, er, statsCollectorOpt, counterExBoxOpt).maybeTimed("overrides analysis"))
       .andThen(MaybePrintIRcorne("ir7-after-overrides-check.ircorne", proxyStore, typeCandidatesStore, (program, subtypingInfo) => program, er, irDirPathOpt))
   }
 
@@ -110,8 +114,7 @@ object TasksPipelines {
     new ErrorReporter(errorsConsumer = System.err.print, exit = defaultExit)
 
   private def defaultExit(exitCode: ExitCode): Nothing = {
-    System.exit(exitCode)
-    throw new AssertionError("cannot happen")
+    throw CompilerExitSignal(exitCode)
   }
 
   private final class CopyAdditionalClasses(outputDirectoryPath: Path, additionalClassesPath: Path) extends CompilerStep[List[String], List[String]] {

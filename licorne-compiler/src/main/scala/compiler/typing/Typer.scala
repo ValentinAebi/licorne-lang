@@ -1882,7 +1882,7 @@ final class Typer(
     case _ => ()
   }
 
-  private def preResolvePureFunCalls(instr: Instr, currScope: Scope)(using TypeParamsContext): Unit = instr.traverse {
+  private def preResolvePureFunCalls(instr: Instr, currScope: Scope)(using TypeParamsContext): Unit = instr.traversePreOrder {
     case invokeFunc@InvokeFunc(assigned, receiver, func, typeArgs, args) =>
       dealiasingCtx.dealiasType(currScope.detectCurrentType(proxyStore.developDeep(receiver)).withTypeVarsExpanded).baseTypeAssumingNoAlias match {
         case NamedType(tid, _, _) =>

@@ -57,7 +57,7 @@ object IRcorne {
     def freeVals: SeqSet[IdValue] = {
       val consumed = mutable.LinkedHashSet.empty[IdValue]
       val produced = mutable.Set.empty[IdValue]
-      traverse { instr =>
+      traversePreOrder { instr =>
         consumed.addAll(instr.consumedVals)
         produced.addAll(instr.producedVals)
       }
@@ -66,10 +66,10 @@ object IRcorne {
     
     def children: List[Instr]
     
-    def traverse(action: Instr => Unit): Unit = {
+    def traversePreOrder(action: Instr => Unit): Unit = {
       action(this)
       for (child <- children) {
-        child.traverse(action)
+        child.traversePreOrder(action)
       }
     }
   }

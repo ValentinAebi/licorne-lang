@@ -116,7 +116,7 @@ class EGraphTests {
   }
 
   private def usingSimplifier(action: TypeSimplifier ?=> Unit): Unit = {
-    Reasoning.usingFreshReasoningToolkit(ArithIntMode, timeoutConfig, dealiasingCtx, resolCtx, proxyStore, globalValuesContext, None, er) { solver =>
+    Reasoning.usingFreshReasoningToolkit(ArithIntMode, timeoutConfig, dealiasingCtx, resolCtx, proxyStore, globalValuesContext, None, er, None) { solver =>
       SubtypingContext(Graph.empty, mutable.SeqMap.empty, dealiasingCtx, resolCtx, solver, proxyStore, globalValuesContext, er, None)
     } { (solver, subtypingCtx, simplifier, meetJoin, absInt) =>
       action(using simplifier)

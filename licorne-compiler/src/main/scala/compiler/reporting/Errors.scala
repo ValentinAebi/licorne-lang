@@ -7,14 +7,19 @@ import scala.collection.mutable
 object Errors {
 
   /**
-   * Exit code used when aborting because of non fatal error(s)
+   * Exit code used when aborting because of non fatal error(s) during compilation
    */
-  val errorsExitCode: Int = -20
+  val errorsExitCode: Int = 1
 
   /**
-   * Exit code used when aborting because of a fatal error
+   * Exit code used when aborting because of a fatal error during compilation
    */
-  val fatalErrorExitCode: Int = -21
+  val fatalErrorExitCode: Int = 2
+
+  /**
+   * Exit code when aborting because of an error in the compiler command (command parsing, bad argument, etc.)
+   */
+  val cmdLineExitCode: Int = 3
 
   // Colors
   private val red = "\u001B[31m"

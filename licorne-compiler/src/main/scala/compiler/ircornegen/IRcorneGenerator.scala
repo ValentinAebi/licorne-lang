@@ -20,6 +20,7 @@ import compiler.reasoning.FormulasSimplification.simplifyFormula
 import compiler.reasoning.VariableEvolution
 import compiler.reporting.Errors.{Err, ErrorReporter, Warning}
 import compiler.reporting.Position
+import compiler.runners.StatsCollector
 import compiler.stdlib.StdLib
 import compiler.stdlib.StdLib.anyObjType
 import compiler.typing.TypeCandidatesStore
@@ -40,6 +41,7 @@ final class IRcorneGenerator(
                               typeCandidatesStore: TypeCandidatesStore,
                               closuresNamer: ClosuresNamer,
                               er: ErrorReporter,
+                              statsCollectorOpt: Option[StatsCollector],
                               stdLibRootPath: Path,
                               srcRootForPkgMismatchCheckOpt: Option[Path]
                             ) extends CompilerStep[(List[Asts.Source], PackagesInfo), Program] {
@@ -235,7 +237,7 @@ final class IRcorneGenerator(
 
             given TypeParamsContext = fullTypeParamsCtx
 
-            val stableFields = mutable.LinkedHashMap.empty[FunOrVarId, StableField]
+            val stableFields = mutable.LinkedHashMap.empty[FunOrVarId, Field.StableField]
             val fieldInitializersB = Map.newBuilder[FunOrVarId, (Iterable[RealInstr], IdValue)]
             for ((param, initTreeOpt) <- fieldTrees) {
               val paramId = param.paramId
@@ -330,6 +332,7 @@ final class IRcorneGenerator(
         er.reportError(s"object not found: $objId", objVal.posOpt)
       }
     }
+    mkIrcorneStats(program)
     er.displayAndTerminateIfErrors()
     program
   }
@@ -1641,6 +1644,24 @@ final class IRcorneGenerator(
         instr.setAstNode(node)
     }
     scope.instructions.addOne(instr)
+  }
+
+  private def mkIrcorneStats(program: Program): Unit = {
+    statsCollectorOpt.foreach { statsCollector =>
+      for {
+        func <- program.functions.values
+        body <- func.bodyOpt
+      } {
+        statsCollector.scanIrcorne(body)
+      }
+      for {
+        (_, init) <- program.fieldInitializers
+        (_, (instructions, _)) <- init
+        instr <- instructions
+      } {
+        statsCollector.scanIrcorne(instr)
+      }
+    }
   }
 
   private def reportError(msg: String, posOpt: Option[Position]): Unit = {

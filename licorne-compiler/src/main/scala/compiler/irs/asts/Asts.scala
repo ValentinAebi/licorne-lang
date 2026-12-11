@@ -290,11 +290,11 @@ object Asts {
   sealed trait TypeParam extends Ast
 
   final case class TypeParamWithoutVariance(name: String, upperBoundOpt: Option[TypeTree], lowerBoundOpt: Option[TypeTree]) extends TypeParam {
-    override def children: List[Ast] = Nil
+    override def children: List[Ast] = upperBoundOpt.toList ++ lowerBoundOpt
   }
 
   final case class TypeParamWithVariance(name: String, variance: Variance, upperBoundOpt: Option[TypeTree], lowerBoundOpt: Option[TypeTree]) extends TypeParam {
-    override def children: List[Ast] = Nil
+    override def children: List[Ast] = upperBoundOpt.toList ++ lowerBoundOpt
   }
 
   final case class LocalDef(
