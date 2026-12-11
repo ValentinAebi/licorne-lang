@@ -286,10 +286,10 @@ final class Typer(
                   val itVal = globalValuesCtx.itValue
                   ((dealiasingCtx.dealiasType(afterThenValType), dealiasingCtx.dealiasType(afterElseValType)) match {
                     case (afterThenRefType: RefinedType, afterElseRefType: RefinedType) =>
-                      (afterThenRefType.asSetType(itVal), afterElseRefType.asSetType(itVal)) match {
+                      (afterThenRefType.asSetType, afterElseRefType.asSetType) match {
                         case (Some(thenSet), Some(elseSet))
                           if candidates.map(dealiasingCtx.dealiasType(_)).findInstance[RefinedType] { cand =>
-                            cand.asSetType(itVal).exists { candSet =>
+                            cand.asSetType.exists { candSet =>
                               Set.from(thenSet ++ elseSet).subsetOf(candSet.toSet)
                             }
                           }.isDefined
@@ -729,7 +729,7 @@ final class Typer(
   private def applyCandidateIfMatchingSet(assigned: IdValue, srcVal: ConstFormula, regularType: Type): Type = {
     val itVal = globalValuesCtx.itValue
     val dealiasedCandidates = typeCandidatesStore.getCandidates(assigned).map(dealiasingCtx.dealiasType(_))
-    dealiasedCandidates.findInstance[RefinedType](_.asSetType(itVal).exists(_.toSet.contains(srcVal))) match {
+    dealiasedCandidates.findInstance[RefinedType](_.asSetType.exists(_.toSet.contains(srcVal))) match {
       case Some(_) => RefinedType.ofSet(List(srcVal))
       case None => regularType
     }

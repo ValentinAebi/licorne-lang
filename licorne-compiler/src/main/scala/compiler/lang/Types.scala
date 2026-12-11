@@ -197,29 +197,21 @@ object Types {
 
     def predicateAsSetOfConjuncts: SeqSet[Formula] = SeqSet(predicate.splitConjuncts)
     
-    def asSetType(itVal: IdValue): Option[Iterable[ConstFormula]] = {
+    def asSetType: Option[Iterable[ConstFormula]] = {
       predicate.splitDisjuncts.map {
-        case Equality(`itVal`, cst: ConstFormula) => Some(cst)
-        case Equality(cst: ConstFormula, `itVal`) => Some(cst)
+        case Equality(UninterpretedConstIdValue(ItId.stringId, _, _, _), cst: ConstFormula) => Some(cst)
+        case Equality(cst: ConstFormula, UninterpretedConstIdValue(ItId.stringId, _, _, _)) => Some(cst)
         case _ => None
       }.asIterableOfType[Some[ConstFormula]].map { values =>
         values.map(_.value)
       }
     }
 
-    override def toString: String = {
-
-      def defaultToString = s"$baseType ${Keyword.With} $predicate"
-
-      GlobalValuesContext.itValueStatic match {
-        case Some(itVal) =>
-          asSetType(itVal) match {
-            case Some(constants) => constants.mkString("{", ",", "}")
-            case None => defaultToString
-          }
-        case None => defaultToString
+    override def toString: String =
+      asSetType match {
+        case Some(constants) => constants.mkString("{", ",", "}")
+        case None => s"$baseType ${Keyword.With} $predicate"
       }
-    }
   }
 
   object RefinedType {

@@ -30,17 +30,17 @@ sealed trait FunOrVarId extends Identifier
 final case class NormalFunOrVarId(stringId: String) extends FunOrVarId
 
 case object ConstructorFunId extends FunOrVarId {
-  override def stringId: String = Keyword.Constructor.str
+  override val stringId: String = Keyword.Constructor.str
 }
 
 case object ThisId extends FunOrVarId {
-  override def stringId: String = Keyword.This.str
+  override val stringId: String = Keyword.This.str
 }
 
 case object ItId extends FunOrVarId {
-  override def stringId: String = Keyword.It.str
+  override val stringId: String = Keyword.It.str
 }
 
 class ForeachIteratorVarId extends FunOrVarId {
-  override def stringId: String = s"${StdLib.autoIteratorFunId}@${System.identityHashCode(this)}"
+  override val stringId: String = s"${StdLib.autoIteratorFunId}@${System.identityHashCode(this)}"
 }
