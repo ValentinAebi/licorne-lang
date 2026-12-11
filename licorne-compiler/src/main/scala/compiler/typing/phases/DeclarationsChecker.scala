@@ -1,14 +1,15 @@
 package compiler.typing.phases
 
-import compiler.lang.Types.PrimitiveType.UnitType
+import compiler.lang.Types.PrimitiveType.{NothingType, UnitType}
 import compiler.lang.Types.TypeVariable
-import compiler.lang.UserInstantiableTypeSig
+import compiler.lang.{ExecutionEnvironment, Types, UserInstantiableTypeSig}
 import compiler.pipeline.CompilationStep.DeclarationsAnalysis
 import compiler.pipeline.{CompilationStep, CompilerStep}
 import compiler.program.Program
 import compiler.reasoning.Solver.TimeoutConfig
 import compiler.reporting.Errors.ErrorReporter
 import compiler.reasoning.{CounterexampleBox, IntHandlingMode, Reasoning}
+import compiler.reporting.Position
 import compiler.typing.contexts.SubtypingContext.SubtypeCheckingMode.ResolveTypeVars
 import compiler.typing.{ClosureInfo, ClosuresCollector, HeapVarsTypeStore, ScopeKind, SubtypingInfo, TypeCandidatesStore, Typer}
 import compiler.typing.contexts.{DealiasingContext, ResolutionContext, SubtypingContext, TypeParamsContext, TypeVariablesContext}
@@ -45,29 +46,30 @@ final class DeclarationsChecker(
     } { (solver, subtypingCtx, simplifier, meetJoin, absInt) =>
 
       val closuresCollector = new ClosuresCollector
-      val typer = Typer(None, dealiasingCtx, resolCtx, typeVarsCtx, subtypingCtx, meetJoin, proxyStore, typeCandidatesStore, heapVarsTypeStore, solver, simplifier, absInt, globalValsCtx, er, Some(closuresCollector))
+      val declTyper = Typer(None, dealiasingCtx, resolCtx, typeVarsCtx, subtypingCtx, meetJoin, proxyStore, typeCandidatesStore, heapVarsTypeStore, solver, simplifier, absInt, globalValsCtx, er, Some(closuresCollector))
 
       val programNew = Program(globalValsCtx,
         for ((id, interfaceSig) <- programOld.interfaces) yield {
-          id -> typer.typeInterfaceSig(interfaceSig)
+          id -> declTyper.typeInterfaceSig(interfaceSig)
         },
         for ((id, classSig) <- programOld.classes) yield {
-          id -> typer.typeClassSig(classSig)
+          id -> declTyper.typeClassSig(classSig)
         },
         for ((id, objectSig) <- programOld.objects) yield {
-          id -> typer.typeObjectSig(objectSig)
+          id -> declTyper.typeObjectSig(objectSig)
         },
         for ((id, sealedInterfaceSig) <- programOld.sealedInterfaces) yield {
-          id -> typer.typeSealedInterfaceSig(sealedInterfaceSig)
+          id -> declTyper.typeSealedInterfaceSig(sealedInterfaceSig)
         },
         for ((id, dataclassSig) <- programOld.dataclasses) yield {
-          id -> typer.typeDataclassSig(dataclassSig)
+          id -> declTyper.typeDataclassSig(dataclassSig)
         },
         programOld.typeAliases,
         programOld.functions,
         programOld.fieldInitializers
       )
 
+      val initTyper = Typer(Some(ConstructorEnvir), dealiasingCtx, resolCtx, typeVarsCtx, subtypingCtx, meetJoin, proxyStore, typeCandidatesStore, heapVarsTypeStore, solver, simplifier, absInt, globalValsCtx, er, Some(closuresCollector))
       for {
         (tid, constructorFields) <- programNew.fieldInitializers
         tSig <- resolCtx.resolveTypeSigAs[UserInstantiableTypeSig](tid)
@@ -77,12 +79,12 @@ final class DeclarationsChecker(
         solver.onNewFrame {
           for ((fieldId, (fieldInitInstructions, fieldInitVal)) <- constructorFields) {
             for (instr <- fieldInitInstructions) {
-              typer.typeInstr(instr, tSig.sigScope, BranchingInfo.empty)
+              initTyper.typeInstr(instr, tSig.sigScope, BranchingInfo.empty)
             }
             val fieldType = tSig.constructorParams.get(fieldId).orElse(tSig.encapsulatedFields.get(fieldId)).get.tpe
             val initializerType = tSig.sigScope.getCurrentTypeOf(fieldInitVal)(using proxyStore, simplifier)
             val isSubtype = subtypingCtx.enforceIsSubtype(fieldInitVal, initializerType, fieldType,
-              s"initializer of field $fieldId has type $initializerType, which does not conform to its declared type $fieldType", tSig.sigScope, tSig.declPosOpt)(using summon[TypeParamsContext], typer)
+              s"initializer of field $fieldId has type $initializerType, which does not conform to its declared type $fieldType", tSig.sigScope, tSig.declPosOpt)(using summon[TypeParamsContext], declTyper)
             tSig.encapsulatedFields.get(fieldId).foreach { encapsulatedField =>
               if (!fieldType.isInstanceOf[TypeVariable] && isSubtype && !subtypingCtx.isSubtype(fieldType, initializerType)(using ResolveTypeVars) && encapsulatedField.isStable) {
                 val fieldPos = fieldInitInstructions.headOption.flatMap(_.getPosition).orElse(tSig.declPosOpt)
@@ -125,6 +127,14 @@ final class DeclarationsChecker(
 
       er.displayAndTerminateIfErrors()
       (programNew, subtypingInfo)
+    }
+  }
+
+  private object ConstructorEnvir extends ExecutionEnvironment {
+    override def expectedResultType: Types.Type = NothingType
+
+    override def reportImpurity(msg: String, posOpt: Option[Position], er: ErrorReporter)(using CompilationStep): Unit = {
+      er.reportError(msg, posOpt)
     }
   }
 

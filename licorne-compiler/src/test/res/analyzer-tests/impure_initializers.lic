@@ -1,0 +1,17 @@
+
+object Test {
+
+    fun foo() {
+        Foo(1)  // would print "Effect!"
+    }
+
+    fun default(): String {
+        println("Effect!")
+        return ""
+    }
+
+}
+
+class Foo(val x: Int, val y: String = Test.default()) {     //> E : illegal call to impure method default
+    var z = Test.default()                                  //> E : illegal call to impure method default
+}
