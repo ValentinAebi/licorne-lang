@@ -7,7 +7,7 @@ import compiler.irs.ircorne.{FieldResolutionTarget, Formulas, InvocationTarget}
 import compiler.lang.{ClassSignature, FunctionDescriptor}
 import compiler.typing.Typer
 import compiler.typing.contexts.{DealiasingContext, ResolutionContext, SubtypingContext, TypeParamsContext}
-import compiler.util.{asIterableOfType, filterIsInstance}
+import compiler.util.{SeqSet, asIterableOfType, filterIsInstance}
 import compiler.valproxies.ProxyStore.TermsOmissionMode
 import compiler.valproxies.ProxyStore.TermsOmissionMode.{AllowConjunctsOmission, AllowDisjunctsOmission, Strict}
 
@@ -299,11 +299,11 @@ final class ProxyStore {
       case LogicalAnd(lhs, rhs) =>
         val (leftTrueInfos, leftFalseInfos) = infosFor(lhs)
         val (rightTrueInfos, rightFalseInfos) = infosFor(rhs)
-        (leftTrueInfos ++ rightTrueInfos, BranchingInfo.empty)
+        (leftTrueInfos ++ rightTrueInfos, BranchingInfo.ofAssumptions(computeOr(leftFalseInfos.assumptions, rightFalseInfos.assumptions)))
       case LogicalOr(lhs, rhs) =>
         val (leftTrueInfos, leftFalseInfos) = infosFor(lhs)
         val (rightTrueInfos, rightFalseInfos) = infosFor(rhs)
-        (BranchingInfo.empty, leftFalseInfos ++ rightFalseInfos)
+        (BranchingInfo.ofAssumptions(computeOr(leftTrueInfos.assumptions, rightTrueInfos.assumptions)), leftFalseInfos ++ rightFalseInfos)
       case LogicalNot(operand) =>
         val (operandTrueInfos, operandFalseInfos) = infosFor(operand)
         (operandFalseInfos, operandTrueInfos)
@@ -318,6 +318,29 @@ final class ProxyStore {
         (BranchingInfo.ofPositiveSmartcast(subject, tpe), BranchingInfo.ofNegativeSmartcast(subject, tpe))
       case cond => (BranchingInfo.ofAssumption(cond), BranchingInfo.ofAssumption(LogicalNot(cond)))
     }
+  }
+  
+  private def computeOr(left: SeqSet[Formula], right: SeqSet[Formula]): SeqSet[Formula] = {
+    val leftSubjToCand = Map.from(for {
+      f <- left
+      subjCand <- getSubjectCandidates(f)
+    } yield subjCand -> f)
+    val rightSubjToCand = Map.from(for {
+      f <- right
+      subjCand <- getSubjectCandidates(f)
+    } yield subjCand -> f)
+    SeqSet(for {
+      subj <- leftSubjToCand.keySet.intersect(rightSubjToCand.keySet)
+    } yield LogicalOr(leftSubjToCand.apply(subj), rightSubjToCand.apply(subj)))
+  }
+  
+  private def getSubjectCandidates(formula: Formula): List[IdValue] = formula match {
+    case value: IdValue => List(value)
+    case Equality(lhs, rhs) => getSubjectCandidates(lhs) ++ getSubjectCandidates(rhs)
+    case RefEquality(lhs, rhs) => getSubjectCandidates(lhs) ++ getSubjectCandidates(rhs)
+    case LessOrEq(lhs, rhs) => getSubjectCandidates(lhs) ++ getSubjectCandidates(rhs)
+    case LessThan(lhs, rhs) => getSubjectCandidates(lhs) ++ getSubjectCandidates(rhs)
+    case _ => List.empty
   }
 
   override def toString: String = "ProxyStore {\n" ++ proxies.mkString("\n").indent(2) ++ "}"

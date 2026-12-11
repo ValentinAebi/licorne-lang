@@ -45,7 +45,10 @@ final case class BranchingInfo(
     (lowerBoundsB.result(), upperBoundsB.result())
   }
 
-  def crossData(using globalValsCtx: GlobalValuesContext): BranchingInfo = {
+  /**
+   * Make sure `x == Obj` and `x is Obj` are treated as equivalent
+   */
+  def crossObjData(using globalValsCtx: GlobalValuesContext): BranchingInfo = {
     val newAssumptions = for {
       (subject, SmartcastData(knownIs, knownIsNot)) <- smartcasts
       tid <- knownIs

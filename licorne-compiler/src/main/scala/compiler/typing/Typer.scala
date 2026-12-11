@@ -1331,7 +1331,7 @@ final class Typer(
   }
 
   private def applyBranchInfo(scope: Scope, rawBranchInfo: BranchingInfo, checkDeadCode: Boolean = true)(using TypeParamsContext): Unit = {
-    val branchInfo = rawBranchInfo.crossData
+    val branchInfo = rawBranchInfo.crossObjData
     for ((subject, smartcastData) <- branchInfo.smartcasts) {
       for {
         originalType <- detectTypeForSmartcast(subject, scope)
@@ -1466,10 +1466,6 @@ final class Typer(
     condition match {
       case LogicalAnd(lhs, rhs) =>
         extractPredicateIntoSmartcastType(lhs, scope) ++ extractPredicateIntoSmartcastType(rhs, scope)
-      // TODO this is useful to prevent divisions by zero, but maybe we can generalize and support equalities as well
-      //  Additionally, leqToSmartcasts and ltToSmartcasts can probably be turned into special cases of this (using the simplifier)
-      case LogicalNot(Equality(lhs, rhs)) =>
-        performSubst(List(lhs, rhs))
       case LogicalNot(operand) =>
         extractPredicateIntoSmartcastType(operand, scope).mapVals {
           case RefinedType(baseType, predicate) => RefinedType(baseType, simplifyBool(LogicalNot(predicate)))
@@ -1478,8 +1474,16 @@ final class Typer(
         performSubst(receiver :: args)
       case ClosureCall(callee, closureTypingTarget, args) =>
         performSubst(callee :: args)
-      case _ => List.empty
+      case condition =>
+        performSubst(holesForConstantEquality(condition).toList)
     }
+  }
+
+  private def holesForConstantEquality(f: Formula): Set[Formula] = f match {
+    case Equality(lhs: IdValue, rhs: ConstFormula) => Set(lhs)
+    case Equality(lhs: ConstFormula, rhs: IdValue) => Set(rhs)
+    case LogicalOr(lhs, rhs) => holesForConstantEquality(lhs).intersect(holesForConstantEquality(rhs))
+    case _ => Set.empty
   }
 
   private def findFormulaWhoseTypeCanMentionAllOthers(formulas: Iterable[Formula]): Option[Formula] =
