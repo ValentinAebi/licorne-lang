@@ -41,7 +41,7 @@ final class DeclarationsChecker(
 
     given dealiasingCtx: DealiasingContext = DealiasingContext(programOld.typeAliases)
 
-    val resolCtx = ResolutionContext(programOld, er)
+    val resolCtx = ResolutionContext(programOld)
 
     Reasoning.usingFreshReasoningToolkit(ihm, timeoutConfig, dealiasingCtx, resolCtx, proxyStore, programOld.globalValuesContext, counterExBoxOpt, er, statsCollectorOpt) { solver =>
       SubtypingContext(subtypingGraph, flattenedSupertypesSubstitutions, dealiasingCtx, resolCtx, solver, proxyStore, globalValsCtx, er, counterExBoxOpt)

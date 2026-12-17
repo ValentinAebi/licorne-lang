@@ -40,7 +40,7 @@ final class TypeAliasesAnalyzer(
 
     given globalValsCtx: GlobalValuesContext = programOld.globalValuesContext
 
-    val resolutionCtx = ResolutionContext(programOld, er)
+    val resolutionCtx = ResolutionContext(programOld)
     checkTypeAliasesCyclicity(programOld, resolutionCtx)
     er.displayAndTerminateIfErrors()
 

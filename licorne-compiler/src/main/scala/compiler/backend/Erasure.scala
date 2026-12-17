@@ -20,13 +20,16 @@ object Erasure {
     case UnionType(types) => UnionType(types.map(getRuntimeType))
     case IntersectionType(types) =>
       val runtimeTypes = types.map(getRuntimeType)
-      runtimeTypes.find(compiledToPrimitive).getOrElse(runtimeTypes.head)
+      runtimeTypes.find(compiledToPrimitiveAssumingNoAlias).getOrElse(runtimeTypes.head)
     case ternaryType: TernaryType => getRuntimeType(ternaryType.toUnion)
     case ClosureType(params, result, enforcedPure) => NamedType(StdLib.closureTypeId, List.empty, List.empty)
     case tpe: PrimitiveType => tpe
   }
+  
+  def compiledToPrimitive(tpe: Type)(using dealiasingCtx: DealiasingContext): Boolean =
+    compiledToPrimitiveAssumingNoAlias(dealiasingCtx.dealiasType(tpe))
 
-  def compiledToPrimitive(tpe: Type): Boolean = tpe match {
+  private def compiledToPrimitiveAssumingNoAlias(tpe: Type): Boolean = tpe match {
     case _: PrimitiveType => true
     case StdLib.charType => true
     case _ => false

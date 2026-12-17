@@ -41,11 +41,10 @@ final class OverridesChecker(
     given globalValsCtx: GlobalValuesContext = program.globalValuesContext
 
     val dealiasingCtx = DealiasingContext(program.typeAliases)
-    val resolCtx = ResolutionContext(program, er)
+    val resolCtx = ResolutionContext(program)
     Reasoning.usingFreshSolver(ihm, timeoutConfig, dealiasingCtx, resolCtx, globalValsCtx, proxyStore, counterExBoxOpt, er, statsCollectorOpt) { solver =>
-      val resolutionCtx = ResolutionContext(program, er)
-      val subtypingCtx = SubtypingContext(subtypingGraph, flattenedSubtypingMaps, dealiasingCtx, resolutionCtx, solver, proxyStore, globalValsCtx, er, counterExBoxOpt)
-      analyzeOverrides(flattenedSubtypingMaps, resolutionCtx, subtypingCtx, dealiasingCtx, solver)
+      val subtypingCtx = SubtypingContext(subtypingGraph, flattenedSubtypingMaps, dealiasingCtx, resolCtx, solver, proxyStore, globalValsCtx, er, counterExBoxOpt)
+      analyzeOverrides(flattenedSubtypingMaps, resolCtx, subtypingCtx, dealiasingCtx, solver)
     }
 
     handleErrors(er)

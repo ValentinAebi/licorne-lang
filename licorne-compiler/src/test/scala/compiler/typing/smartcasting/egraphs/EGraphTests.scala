@@ -38,7 +38,7 @@ class EGraphTests {
   private val program = Program(globalValuesContext, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, Map.empty)
   private val dealiasingCtx = DealiasingContext(Map.empty)
 
-  private given resolCtx: ResolutionContext = ResolutionContext(program, er)
+  private given resolCtx: ResolutionContext = ResolutionContext(program)
 
   @Test
   def commutativityTest(): Unit = {

@@ -44,7 +44,7 @@ object TasksPipelines {
     val closuresNamer = new ClosuresNamer
     val overridesStore = new OverridesStore
     typeCheckerImpl(ihm, timeoutConfig, er, statsCollectorOpt, counterExBoxOpt, closuresNamer, overridesStore, irDirectoryPathOpt, stdLibRootPath, srcRootForPkgMismatchCheckOpt)
-      .andThen(Backend(outputDirectoryPath, disableOverflowChecks = ihm.isInstanceOf[BvInt32Mode.type], closuresNamer, overridesStore, er).maybeTimed("bytecode generation"))
+      .andThen(Backend(outputDirectoryPath, disableOverflowChecks = ihm.isInstanceOf[BvInt32Mode.type], closuresNamer, overridesStore).maybeTimed("bytecode generation"))
       .andThen(CopyAdditionalClasses(outputDirectoryPath, stdLibRootPath).maybeTimed("classes insertion"))
   }
 

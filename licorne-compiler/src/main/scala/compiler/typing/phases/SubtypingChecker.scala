@@ -25,7 +25,7 @@ final class SubtypingChecker(
   private given CompilationStep = SubtypingAnalysis
 
   override def apply(program: Program): (Program, SubtypingInfo) = {
-    val resolutionCtx = ResolutionContext(program, er)
+    val resolutionCtx = ResolutionContext(program)
     er.displayAndTerminateIfErrors()
 
     val subtypingGraph = buildSubtypingGraph(program)

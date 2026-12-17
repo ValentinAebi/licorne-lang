@@ -141,7 +141,7 @@ class AbstractInterpreterTests {
     val program = Program(globalValuesCtx, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, Map.empty)
     val er = ErrorReporter(_ => fail(), _ => fail())
 
-    given ResolutionContext = ResolutionContext(program, er)
+    given ResolutionContext = ResolutionContext(program)
 
     given TypeParamsContext = TypeParamsContext(Map.empty)
 
@@ -161,7 +161,7 @@ class AbstractInterpreterTests {
     val er = ErrorReporter(_ => fail(), _ => fail())
     val program = Program(globalValuesCtx, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, Map.empty)
     val dealiasingCtx = DealiasingContext(Map.empty)
-    val resolutionCtx = ResolutionContext(program, er)
+    val resolutionCtx = ResolutionContext(program)
 
     Reasoning.usingFreshReasoningToolkit(ArithIntMode, timeoutConfig, dealiasingCtx, resolutionCtx, proxyStore, globalValuesCtx, None, er, None) { solver =>
       SubtypingContext(Graph.empty, mutable.SeqMap.empty, dealiasingCtx, resolutionCtx, solver, proxyStore, globalValuesCtx, er, None)

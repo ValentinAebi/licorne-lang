@@ -14,10 +14,7 @@ import compiler.typing.smartcasting.TypesReasoningCache
 
 import scala.reflect.ClassTag
 
-final case class ResolutionContext(
-                                    program: Program,
-                                    er: ErrorReporter
-                                  )(using CompilationStep) {
+final case class ResolutionContext(program: Program)(using CompilationStep) {
   
   private given SubtypeCheckingMode = CheckOnly
 

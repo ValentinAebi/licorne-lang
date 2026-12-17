@@ -51,7 +51,7 @@ final class TypeCandidatesInferrer(
       _ => throw AssertionError("fatal error during type candidates inference phase")
     )
     val dealiasingCtx = DealiasingContext(program.typeAliases)
-    val resolCtx = ResolutionContext(program, fakeEr)
+    val resolCtx = ResolutionContext(program)
     Reasoning.usingFreshReasoningToolkit(ihm, timeoutConfig, dealiasingCtx, resolCtx, proxyStore, program.globalValuesContext, counterExBoxOpt, er, statsCollectorOpt) { solver =>
       SubtypingContext(subtypingGraph, flattenedSupertypesSubstitutions, dealiasingCtx, resolCtx, solver, proxyStore, globalValsCtx, fakeEr, counterExBoxOpt)
     } { (solver, subtypingCtx, simplifier, meetJoin, absInt) =>
@@ -62,7 +62,6 @@ final class TypeCandidatesInferrer(
           funSig <- Some(resolCtx.forceGetFunction(ownerId, funDescr))
           body <- func.bodyOpt
         } {
-          val resolCtx = ResolutionContext(program, fakeEr)
           val meetJoinComputer = MeetJoinComputer(dealiasingCtx, resolCtx, subtypingCtx, solver, proxyStore, globalValsCtx)
           val typeParamsCtx = TypeParamsContext(resolCtx.resolveTypeSig(ownerId).toList.flatMap(_.typeParams) ++ funSig.typeParams)
           val lightweightTyper = LightweightTyper(typer, dealiasingCtx, meetJoinComputer, resolCtx, funSig.sigScope, typeParamsCtx)

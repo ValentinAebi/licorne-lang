@@ -40,8 +40,7 @@ final class Backend(
                      outputDirectoryPath: Path,
                      disableOverflowChecks: Boolean,
                      closuresNamer: ClosuresNamer,
-                     overridesStore: OverridesStore,
-                     er: ErrorReporter
+                     overridesStore: OverridesStore
                    ) extends CompilerStep[(Program, SubtypingInfo), List[String]] {
 
   private given CompilationStep = CodeGen
@@ -78,7 +77,7 @@ final class Backend(
 
     given SimplifiedSubtypingContext = SimplifiedSubtypingContext(subtypingInfo.subtypingGraph)
 
-    given ResolutionContext = ResolutionContext(program, er)(using CodeGen)
+    given ResolutionContext = ResolutionContext(program)(using CodeGen)
 
     given classHierarchyResolver: ClassHierarchyResolver = mkClassHierarchyResolver(subtypingInfo)
 
@@ -89,7 +88,6 @@ final class Backend(
       }
       generateTypeDecl(tSig, program)
     }
-    er.displayAndTerminateIfErrors()
     mainClasses.toList
   }
 
@@ -738,7 +736,7 @@ final class Backend(
         genValueStore(assigned, currScope, cb)
 
       case refEq@IRcorne.RefEqual(assigned, lhs, rhs) =>
-        er.reportError(s"${Operator.RefEquality} can only be applied to reference types", refEq.getPosition)
+        throw AssertionError(s"unexpected reference equality comparison between ${dealiasedTypeOf(lhs, currScope)} and ${dealiasedTypeOf(rhs, currScope)}")
 
       case IRcorne.Leq(assigned, lhs, rhs) =>
         throw AssertionError(s"unexpected Leq between ${dealiasedTypeOf(lhs, currScope)} and ${dealiasedTypeOf(rhs, currScope)}")

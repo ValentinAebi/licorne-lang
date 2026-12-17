@@ -1,5 +1,6 @@
 package compiler.typing
 
+import compiler.backend.Erasure
 import compiler.datastructures.Graph
 import compiler.ircornegen.FormulasCompilation.{ResolTargetsHandlingMode, convertFormulaToIR}
 import compiler.identifiers.*
@@ -431,8 +432,8 @@ final class Typer(
 
       case RefEqual(assigned, lhs, rhs) =>
         currScope.saveType(assigned, BooleanType)
-        if (currScope.getCurrentTypeOf(lhs).baseType.isInstanceOf[PrimitiveType] || currScope.getCurrentTypeOf(rhs).baseType.isInstanceOf[PrimitiveType]) {
-          er.warn(s"comparing primitive types using ${Operator.RefEquality} or ${Operator.RefInequality} is discouraged and might cause verification failures, please use ${Operator.Equality} or ${Operator.RefInequality} unless you intend to check whether boxed types are equal by reference", instr.getPosition)
+        if (Erasure.compiledToPrimitive(currScope.getCurrentTypeOf(lhs)) || Erasure.compiledToPrimitive(currScope.getCurrentTypeOf(rhs))) {
+          er.reportError(s"cannot compare primitive types using ${Operator.RefEquality}", instr.getPosition)
         }
 
       case invk@InvokeFunc(assigned, receiver, func, typeArgsRaw, args) =>
