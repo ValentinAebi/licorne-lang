@@ -27,9 +27,11 @@ final case class Program(
                           fieldInitializers: Map[TypeIdentifier, Map[FunOrVarId, (Iterable[RealInstr], IdValue)]]
                         ) {
 
-  def runtimeSignatures: Iterable[RuntimeTypeSignature] = (interfaces ++ classes ++ objects ++ sealedInterfaces ++ dataclasses).values
+  val runtimeSignatures: Iterable[RuntimeTypeSignature] = (interfaces ++ classes ++ objects ++ sealedInterfaces ++ dataclasses).values
 
-  def allTypeSignatures: Iterable[TypeSignature] = runtimeSignatures ++ typeAliases.values
+  val allTypeSignatures: Iterable[TypeSignature] = runtimeSignatures ++ typeAliases.values
+  
+  def allFunctions: Iterable[FunctionSignature] = runtimeSignatures.flatMap(_.functions.values)
 
 }
 

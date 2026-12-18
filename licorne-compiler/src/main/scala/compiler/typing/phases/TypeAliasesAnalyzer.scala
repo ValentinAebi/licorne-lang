@@ -4,7 +4,7 @@ import compiler.datastructures.Graph
 import compiler.identifiers.{ConstructorFunId, FunOrVarId, TypeIdentifier}
 import compiler.irs.ircorne.Formulas
 import compiler.irs.ircorne.Formulas.{IdValue, NamedIdValue}
-import compiler.lang.{RuntimeTypeSignature, Types, UserInstantiableTypeSig}
+import compiler.lang.{FunctionSignature, TypeAliasSignature, Types, UserInstantiableTypeSig}
 import compiler.lang.Types.*
 import compiler.pipeline.CompilationStep.TypeAliasesAnalysis
 import compiler.pipeline.{CompilationStep, CompilerStep}
@@ -12,6 +12,7 @@ import compiler.program.Program
 import compiler.reasoning.Solver.TimeoutConfig
 import compiler.reporting.Errors.ErrorReporter
 import compiler.reasoning.{CounterexampleBox, IntHandlingMode, Reasoning, Solver}
+import compiler.reporting.Position
 import compiler.runners.StatsCollector
 import compiler.typing.contexts.*
 import compiler.typing.{HeapVarsTypeStore, SubtypingInfo, TypeCandidatesStore, Typer}
@@ -42,6 +43,28 @@ final class TypeAliasesAnalyzer(
 
     val resolutionCtx = ResolutionContext(programOld)
     checkTypeAliasesCyclicity(programOld, resolutionCtx)
+    er.displayAndTerminateIfErrors()
+
+    val allKnowsTypeIdentifiers = programOld.allTypeSignatures.map(_.sigName).toSet
+
+    def checkMentionedTypes(tpe: Type, posDescr: String, currTypeParams: Set[TypeIdentifier], declPosOpt: Option[Position]): Unit = {
+      tpe.traversePreOrder {
+        case NamedType(tid, _, _) if !allKnowsTypeIdentifiers.contains(tid) && !currTypeParams.contains(tid) =>
+          er.reportError(s"unknown type in $posDescr: $tid", declPosOpt)
+        case _ => ()
+      }
+    }
+
+    for (TypeAliasSignature(id, typeParams, params, rhs, visibility, isOpaque, sigScope, declPosOpt) <- programOld.typeAliases.values) {
+      checkMentionedTypes(rhs, "typealias definition", typeParams.map(_.tid).toSet, declPosOpt)
+    }
+    for (FunctionSignature(ownerName, functionName, typeParams, paramsInclThis, precondOpt, retType, sigScope, visibility, overridability, purity, publicBodySummaryOpt, declPosOpt, isSyntheticAccessor) <- programOld.allFunctions) {
+      val currTypeParams = (resolutionCtx.resolveTypeSig(ownerName).toList.flatMap(_.typeParams) ++ typeParams).map(_.tid).toSet
+      for (tpe <- paramsInclThis.values ++ List(retType)) {
+        val posDescr = if functionName == ConstructorFunId then "constructor signature" else "function signature"
+        checkMentionedTypes(tpe, posDescr, currTypeParams, declPosOpt)
+      }
+    }
     er.displayAndTerminateIfErrors()
 
     val oldDealiasingCtx = DealiasingContext(programOld.typeAliases)
