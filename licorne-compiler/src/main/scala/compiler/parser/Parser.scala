@@ -383,7 +383,8 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
     case lowOpt ^: None => IntRangeTypeTree(lowOpt, None, upperIncluded = false)
   }
 
-  private lazy val setTypeTree = openBrace ::: repeatWithSepNonZero(literalValue, comma) ::: closeBrace map (SetTypeTree(_))
+  private def setTypeTree[T](setElem: P[T]): P[SetTypeTree] =
+    openBrace ::: repeatWithSepNonZero(literalValue, comma) ::: closeBrace map (SetTypeTree(_))
 
   private lazy val typeTree = withDescription("a type") {
     recursive(unionTypeTree)
@@ -417,17 +418,18 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
 
   private lazy val simpleTypeTree: P[TypeTree] = withDescription("a simple type") {
     recursive {
-      typeTreeWithoutPredOrQMark ::: opt(op(QuestionMark) OR kw(With).ignored ::: dependentExpr) map {
+      typeTreeWithoutPredOrQMark ::: opt(op(QuestionMark) OR kw(With).ignored ::: dependentExpr OR op(BackSlash).ignored ::: setTypeTree(dependentExpr)) map {
         case baseType ^: None => baseType
         case baseType ^: Some(_: Operator) => NullableTypeTree(baseType)
         case baseType ^: Some(predicate: Expr) => RefinedTypeTree(baseType, predicate)
+        case baseType ^: Some(SetTypeTree(elems)) => NegativeSetTypeTree(baseType, elems)
       }
     }
   }
 
   private lazy val typeTreeWithoutPredOrQMark: P[TypeTree] = withDescription("a base type") {
     recursive {
-      nominalTypeTree OR intRangeTypeTree OR setTypeTree OR parenthesizedOrClosureTypeTree
+      nominalTypeTree OR intRangeTypeTree OR setTypeTree(literalValue) OR parenthesizedOrClosureTypeTree
     }
   }
 

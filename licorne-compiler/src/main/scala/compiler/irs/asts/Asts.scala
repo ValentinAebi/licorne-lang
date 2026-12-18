@@ -512,6 +512,10 @@ object Asts {
   final case class SetTypeTree(elems: List[Expr]) extends TypeTree {
     override def children: List[Ast] = elems
   }
+  
+  final case class NegativeSetTypeTree(baseTypeTree: TypeTree, excludedElems: List[Expr]) extends TypeTree {
+    override def children: List[Ast] = baseTypeTree :: excludedElems
+  }
 
   final case class NullableTypeTree(wrappedType: TypeTree) extends TypeTree {
     override def children: List[Ast] = List(wrappedType)

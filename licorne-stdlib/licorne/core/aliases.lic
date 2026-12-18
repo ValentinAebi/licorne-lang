@@ -1,6 +1,6 @@
 package licorne.core
 
-typealias NonZeroInt = Int with it != 0
+typealias NonZeroInt = Int\{0}
 
 typealias Cnt = [0..]
 

@@ -197,20 +197,29 @@ object Types {
 
     def predicateAsSetOfConjuncts: SeqSet[Formula] = SeqSet(predicate.splitConjuncts)
     
-    def asSetType: Option[Iterable[ConstFormula]] = {
-      predicate.splitDisjuncts.map {
-        case Equality(UninterpretedConstIdValue(ItId.stringId, _, _, _), cst: ConstFormula) => Some(cst)
-        case Equality(cst: ConstFormula, UninterpretedConstIdValue(ItId.stringId, _, _, _)) => Some(cst)
-        case _ => None
-      }.asIterableOfType[Some[ConstFormula]].map { values =>
-        values.map(_.value)
-      }
+    def asSetType: Option[Iterable[ConstFormula]] = boundary {
+      Some(predicate.splitDisjuncts.map {
+        case Equality(UninterpretedConstIdValue(ItId.stringId, _, _, _), cst: ConstFormula) => cst
+        case Equality(cst: ConstFormula, UninterpretedConstIdValue(ItId.stringId, _, _, _)) => cst
+        case _ => boundary.break(None)
+      })
+    }
+    
+    def asNegSetType: Option[Iterable[Formula]] = boundary {
+      Some(predicate.splitConjuncts.map {
+        case LogicalNot(Equality(UninterpretedConstIdValue(ItId.stringId, _, _, _), rhs)) => rhs
+        case LogicalNot(Equality(lhs, UninterpretedConstIdValue(ItId.stringId, _, _, _))) => lhs
+        case _ => boundary.break(None)
+      })
     }
 
     override def toString: String =
       asSetType match {
         case Some(constants) => constants.mkString("{", ",", "}")
-        case None => s"$baseType ${Keyword.With} $predicate"
+        case None => asNegSetType match {
+          case Some(excluded) => s"$baseType\\${excluded.mkString("{", ",", "}")}"
+          case None => s"$baseType ${Keyword.With} $predicate"
+        }
       }
   }
 
@@ -224,6 +233,16 @@ object Types {
           val baseType = baseTypeOfLiteral(firstElem)
           val pred = elems.map(Equality(itVal, _)).reduceLeft[Formula](LogicalOr(_, _))
           RefinedType(baseType, pred)
+      }
+    }
+    
+    def ofNegativeSet(baseType: Type, excludedElems: Iterable[Formula])(using globalValsCtx: GlobalValuesContext): Type = {
+      val itVal = globalValsCtx.itValue
+      excludedElems match {
+        case Nil => baseType
+        case excludedElems =>
+          val pred = excludedElems.map(excluded => LogicalNot(Equality(itVal, excluded))).reduceLeft[Formula](LogicalAnd(_, _))
+          RefinedType(baseType, pred).flattenedRefinement
       }
     }
 

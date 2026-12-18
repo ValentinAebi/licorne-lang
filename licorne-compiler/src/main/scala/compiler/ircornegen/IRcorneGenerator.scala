@@ -26,7 +26,7 @@ import compiler.stdlib.StdLib.anyObjType
 import compiler.typing.TypeCandidatesStore
 import compiler.typing.contexts.TypeParamsContext.processTypeParamsAccumulating
 import compiler.typing.contexts.{TypeParamsContext, TypeVariablesContext}
-import compiler.util.{SeqSet, asIterableOfType, filterIsInstance, mapVals}
+import compiler.util.{SeqSet, asIterableOfType, filterIsInstance, flattenIfAllDefined, mapVals}
 import compiler.valproxies.ProxyStore
 import compiler.valuesconversion.{GlobalValuesContext, LocalValuesContext}
 import compiler.valuesconversion.LocalValuesContext.{KnownAndInitialized, KnownButUninitialized}
@@ -1581,8 +1581,15 @@ final class IRcorneGenerator(
         case Some(elems) => RefinedType.ofSet(elems.map(_.value))
         case None => elems.filterIsInstance[Some[ConstFormula]].headOption match {
           case Some(Some(const)) => Types.baseTypeOfLiteral(const)
-          case _ => NothingType
+          case _ => NothingType // error already reported on the specific element
         }
+      }
+    case negativeSetTypeTree@Asts.NegativeSetTypeTree(baseTypeTree, excludedElemTrees) =>
+      val baseType = mkType(baseTypeTree, scope)
+      val excludedElems = excludedElemTrees.map(generateFormula(_, scope, "differential set type element")(using None))
+      excludedElems.flattenIfAllDefined match {
+        case Some(excludedElems) => RefinedType.ofNegativeSet(baseType, excludedElems)
+        case None => NothingType // error already reported on the specific element
       }
     case Asts.NullableTypeTree(wrappedType) =>
       NullableType(mkType(wrappedType, scope))
@@ -1610,7 +1617,7 @@ final class IRcorneGenerator(
     case Asts.NamedTypeTree(name, typeParams, params) =>
       NamedType(name, typeParams.map(mkType(_, scope)), params.flatMap(generateFormula(_, scope, s"argument of $name")(using None)))
   }
-  
+
   private def extendWithAnyObj(supertypes: List[NamedType]): List[NamedType] =
     if supertypes.contains(anyObjType) then supertypes else (supertypes :+ anyObjType)
 
