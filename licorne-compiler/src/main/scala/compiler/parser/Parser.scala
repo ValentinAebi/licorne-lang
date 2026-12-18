@@ -12,7 +12,6 @@ import compiler.lang.{FuncVisibility, Keyword, Operator, Operators, Overridabili
 import compiler.lang.Operator.*
 import compiler.lang.Keyword.*
 import compiler.lang.Types.PrimitiveType
-import compiler.lang.Types.PrimitiveType.{DoubleType, IntType}
 import compiler.parser.primitives.{BinaryOperatorsParser, ParsingIterator, ParsingMismatchSignal}
 import compiler.runners.StatsCollector
 
@@ -49,20 +48,16 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
     case FirstUppercaseIdentifierToken(strValue) => strValue
   }
 
-  private val numericLiteralValue: FinalTreeParser[NumericLiteral] = treeParser(List(s"a literal of type $IntType or $DoubleType")) {
+  private val nonNegativeNumericLiteralValue: FinalTreeParser[NumericLiteral] = treeParser(List(s"a numeric literal")) {
     case IntLitToken(value) => IntLit(value)
     case DoubleLitToken(value) => DoubleLit(value)
   }
 
-  private val nonNumericLiteralValue: FinalTreeParser[NonNumericLiteral] = treeParser(List(s"a literal")) {
+  private val nonNumericLiteralValue: FinalTreeParser[NonNumericLiteral] = treeParser(List(s"a non numeric literal")) {
     case UnitLitToken => UnitLit()
     case BoolLitToken(value) => BoolLit(value)
     case CharLitToken(value) => CharLit(value)
     case StringLitToken(value) => StringLit(value)
-  }
-
-  private val literalValue: FinalTreeParser[Literal] = withDescription("a literal") {
-    numericLiteralValue OR nonNumericLiteralValue
   }
 
   private val nullRef = kw(Null) map {
@@ -349,7 +344,7 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
   }
 
   private lazy val possiblyNegativeNumericLiteralValue: FinalTreeParser[NumericLiteral] = {
-    (numericLiteralValue OR (op(Minus) ::: numericLiteralValue)) map {
+    (nonNegativeNumericLiteralValue OR (op(Minus) ::: nonNegativeNumericLiteralValue)) map {
       case _ ^: IntLit(value) => IntLit(-value)
       case _ ^: DoubleLit(value) => DoubleLit(-value)
       case lit: NumericLiteral => lit
@@ -383,8 +378,8 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
     case lowOpt ^: None => IntRangeTypeTree(lowOpt, None, upperIncluded = false)
   }
 
-  private def setTypeTree[T](setElem: P[T]): P[SetTypeTree] =
-    openBrace ::: repeatWithSepNonZero(literalValue, comma) ::: closeBrace map (SetTypeTree(_))
+  private def setTypeTree[E <: Expr](setElem: P[E]): P[SetTypeTree] =
+    openBrace ::: repeatWithSepNonZero(setElem, comma) ::: closeBrace map (SetTypeTree(_))
 
   private lazy val typeTree = withDescription("a type") {
     recursive(unionTypeTree)
@@ -429,7 +424,7 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
 
   private lazy val typeTreeWithoutPredOrQMark: P[TypeTree] = withDescription("a base type") {
     recursive {
-      nominalTypeTree OR intRangeTypeTree OR setTypeTree(literalValue) OR parenthesizedOrClosureTypeTree
+      nominalTypeTree OR intRangeTypeTree OR setTypeTree(possiblyNegativeNumericLiteralValue OR nonNumericLiteralValue) OR parenthesizedOrClosureTypeTree
     }
   }
 
@@ -585,7 +580,7 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
   }
 
   private def atomicExpr(using ExprMode): P[Expr] = recursive {
-    varRef OR thisRef OR itRef OR literalValue OR nullRef OR objectRef OR arrayLiteral OR parenthesizedExpr
+    varRef OR thisRef OR itRef OR nonNegativeNumericLiteralValue OR nonNumericLiteralValue OR nullRef OR objectRef OR arrayLiteral OR parenthesizedExpr
   }
 
   private def selectOrIndexingChain(using exprMode: ExprMode) = recursive {
