@@ -903,7 +903,7 @@ final class Typer(
       }
       er.reportError(s"I cannot prove that right-hand side$rhsDescr of operator '$op' cannot be zero", posOpt)
     }
-    absIntFunc(forceRange(lhsType.withTypeVarsExpanded), forceRange(rhsType.withTypeVarsExpanded)) match {
+    absIntFunc(formatForAbsInt(lhsType.withTypeVarsExpanded), formatForAbsInt(rhsType.withTypeVarsExpanded)) match {
       case Some(tpe) => tpe
       case None =>
         er.reportError(s"no operator $op found for types $lhsType and $rhsType", posOpt)
@@ -937,7 +937,7 @@ final class Typer(
   private def typeNumericNeg(operand: Formula, currScope: Scope, posOpt: Option[Position])
                             (using TypeParamsContext): Type = {
     val operandType = dealiasingCtx.dealiasType(typeFormula(operand, currScope, posOpt)).withTypeVarsExpanded
-    val negatedType = absInt.unaryNegType(forceRange(operandType.withTypeVarsExpanded)) match {
+    val negatedType = absInt.unaryNegType(formatForAbsInt(operandType.withTypeVarsExpanded)) match {
       case Some(negType) => negType
       case None =>
         er.reportError(s"no unary operator ${Operator.Modulo} found for operand type $operandType", posOpt)
@@ -953,9 +953,13 @@ final class Typer(
     BooleanType
   }
 
-  private def forceRange(tpe: Type)(using TypeParamsContext): Type = typeSimplifier.simplifyType(tpe) match {
-    case RefinedType(baseType, predicate) =>
-      forceRange(baseType)
+  private def formatForAbsInt(tpe: Type)(using TypeParamsContext): Type = typeSimplifier.simplifyType(tpe) match {
+    case refT@RefinedType(baseType, predicate) =>
+      formatForAbsInt(baseType) match {
+        case range: IntRangeType => range
+        case _ if refT.asNegSetType.isDefined => refT
+        case other => other
+      }
     case intersection@IntersectionType(types) =>
       types.find(_.isInstanceOf[IntRangeType]).getOrElse(intersection)
     case StdLib.charType => IntType

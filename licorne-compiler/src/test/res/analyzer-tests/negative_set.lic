@@ -1,0 +1,9 @@
+
+object Main {
+
+    private fun test(x: Int\{-2,1}) {
+        val y = -x
+        y : Nothing     //> E : type ascription: expected Nothing, found y : Int\{-1,2}
+    }
+
+}

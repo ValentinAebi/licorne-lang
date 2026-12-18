@@ -4,7 +4,7 @@ import compiler.irs.ircorne.Formulas
 import compiler.irs.ircorne.Formulas.*
 import compiler.lang.Types
 import compiler.lang.Types.PrimitiveType.{BooleanType, DoubleType, IntType}
-import compiler.lang.Types.{IntRangeType, IntersectionType, Type, asRefinedType}
+import compiler.lang.Types.{IntRangeType, IntersectionType, RefinedType, Type, asRefinedType}
 import compiler.reasoning.AbstractInterpreter.someZero
 import compiler.reasoning.{Solver, TypeSimplifier}
 import compiler.stdlib.StdLib
@@ -160,6 +160,9 @@ final class AbstractInterpreter(solver: Solver, typeSimplifier: TypeSimplifier, 
     case IntRangeType(lowerBoundOpt, upperBoundOpt) =>
       val rawRange = IntRangeType(upperBoundOpt.map(Neg(_)), lowerBoundOpt.map(Neg(_)))
       Some(typeSimplifier.simplifyType(rawRange))
+    case refType@RefinedType(IntType, _) if refType.asNegSetType.isDefined =>
+      val excludedElems = refType.asNegSetType.get.toList
+      Some(RefinedType.ofNegativeSet(IntType, excludedElems.map(Neg(_)).reverse))
     case operand =>
       operand.asRefinedType.baseType match {
         case IntType => Some(IntType)
