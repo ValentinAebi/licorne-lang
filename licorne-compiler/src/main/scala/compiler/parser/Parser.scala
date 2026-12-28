@@ -145,7 +145,7 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
   }
 
   private lazy val topLevelDef: P[TopLevelDef] = withDescription("a top level definition") {
-    typeVisibilityModifierOpt ::: (interfaceDef OR objectDef OR classDef OR sealedInterfaceDef OR dataClassDef OR typeAliasDef) map {
+    typeVisibilityModifierOpt ::: (interfaceDef OR objectDef OR classDef OR sealedInterfaceDef OR dataClassDef OR typeAliasDef OR effectDef) map {
       case visibility ^: df =>
         df.visibility = visibility
         df
@@ -191,9 +191,16 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
 
   private lazy val typeAliasDef: P[TypeAliasDef] = withDescription("a typealias definition") {
     opt(kw(Opaque)) ::: kw(Typealias).ignored ::: highName ::: typeParamsPossiblyWithVarianceListOpt
-      ::: opt(openParenth ::: repeatWithSep(typeAliasParam, comma) ::: closeParenth)
+      ::: opt(openParenth ::: repeatWithSep(simpleParamTree, comma) ::: closeParenth)
       ::: assig ::: typeTree map {
       case opaqueOpt ^: typeName ^: typeParams ^: paramsOpt ^: rhs => TypeAliasDef(typeName, typeParams, paramsOpt.getOrElse(List.empty), rhs, TypeVisibility.Public, isOpaque = opaqueOpt.isDefined)
+    }
+  }
+  
+  private lazy val effectDef: P[EffectDef] = withDescription("an effect definition") {
+    kw(Effect).ignored ::: highName ::: typeParamsWithoutVarianceListOpt ::: opt(openParenth ::: repeatWithSep(simpleParamTree, comma) ::: closeParenth) ::: opt(typeTree) map {
+      case effectName ^: tParamsList ^: argsParamsListOpt ^: resumeTypeOpt =>
+        EffectDef(effectName, tParamsList, argsParamsListOpt.getOrElse(List.empty), resumeTypeOpt, TypeVisibility.Public)
     }
   }
 
@@ -294,14 +301,6 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
           er.warn(s"$Val after $Public is redundant", tpe.getPosition)
         }
         PublicParam(id, tpe)
-    }
-  }
-
-  private lazy val typeAliasParam: P[TypeAliasParam] = withDescription("a typealias parameter") {
-    recursive {
-      funOrVarId ::: colon ::: typeTree map {
-        case name ^: tpe => SimpleParam(name, tpe)
-      }
     }
   }
 
@@ -496,7 +495,7 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
     }
   }
 
-  private lazy val controlFlowExpr = returnExpr OR panicExpr OR ifExpression
+  private lazy val controlFlowExpr = returnExpr OR panicExpr OR ifExpression OR tryWith OR resumeExpr
 
   private def simpleExpr(using ExprMode): P[Expr] = noControlFlowExpr OR controlFlowExpr
 
@@ -677,6 +676,23 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
   private lazy val ifBranch: P[Sequence] = simpleExpr(using ExprMode.ConcreteExpr) OR (openBrace ::: statsSeq ::: closeBrace) map {
     case stats: List[Statement] => mkSequence(stats)
     case branchResult: Expr => Sequence(List.empty, branchResult)
+  }
+
+  private lazy val tryWith: P[TryWith] = withDescription(s"a $Try expression") {
+    recursive {
+      kw(Try).ignored ::: openBrace ::: statsSeq ::: closeBrace ::: kw(With).ignored
+        ::: possiblyPrefixedTypeNameWithSharp ::: typeArgsListOpt ::: opt(openParenth ::: repeatWithSep(funOrVarId, comma) ::: closeParenth)
+        ::: openBrace ::: statsSeq ::: closeBrace map {
+        case bodyStats ^: effectName ^: tArgsOpt ^: argsOpt ^: handlerStats =>
+          TryWith(mkSequence(bodyStats), effectName, tArgsOpt.getOrElse(List.empty), argsOpt.getOrElse(List.empty), mkSequence(handlerStats))
+      }
+    }
+  }
+
+  private lazy val resumeExpr: P[ResumeExpr] = withDescription(s"a $Resume expression") {
+    recursive {
+      kw(Resume).ignored ::: opt(concreteExpr) map (ResumeExpr(_))
+    }
   }
 
   private lazy val closureBody: P[Sequence] = statsSeq.map(mkSequence) map {

@@ -106,7 +106,7 @@ final class IRcorneGenerator(
             val functionsMap = collectFunctions(df, noFunctionsSig, globalScope, allFunctionsB)(using Map.empty)
             val funcs = createIdToSigMapAndCheckBodyExists(functionsMap, typeId, ownerIsAbstractType = true)
             val sig = noFunctionsSig.copy(functions = funcs)
-            programBuilder.saveSignature(sig, df.getPosition)
+            programBuilder.saveSignature(sig)
 
           case df@Asts.ObjectDef(_, functionTrees, directSupertypeTrees, visibility) =>
 
@@ -125,7 +125,7 @@ final class IRcorneGenerator(
             val functionsMap = collectFunctions(df, noFunctionsSig, globalScope, allFunctionsB)(using Map.empty)
             val funcs = createIdToSigMapAndCheckBodyExists(functionsMap, typeId, ownerIsAbstractType = false)
             val sig = noFunctionsSig.copy(functions = funcs)
-            programBuilder.saveSignature(sig, df.getPosition)
+            programBuilder.saveSignature(sig)
 
           case df@Asts.ClassDef(_, typeParamTrees, paramTrees, encapsulatedFieldTrees, functionTrees, directSupertypeTrees, visibility) =>
 
@@ -216,7 +216,7 @@ final class IRcorneGenerator(
               callTarget.resolve(classSig, accessorSig, tpe)
               proxyStore.saveAccessorProxy(classSig.id, accessorSig.functionName)
             }
-            programBuilder.saveSignature(classSig, df.getPosition)
+            programBuilder.saveSignature(classSig)
 
           case df: Asts.SealedInterfaceDef =>
             given ImportsContext = createImportsCtx(src, Some(df))
@@ -267,7 +267,7 @@ final class IRcorneGenerator(
               callTarget.resolve(dataclassSig, accessorSig, tpe)
               proxyStore.saveAccessorProxy(dataclassSig.id, accessorSig.functionName)
             }
-            programBuilder.saveSignature(dataclassSig, df.getPosition)
+            programBuilder.saveSignature(dataclassSig)
             registerForSupertypes(typeId, directSupertypeTrees)
 
           case df@Asts.TypeAliasDef(_, typeParamTrees, paramTrees, rhsTrees, visibility, isOpaque) =>
@@ -281,17 +281,29 @@ final class IRcorneGenerator(
 
             given TypeParamsContext = fullTypeParamsCtx
 
-            val typeAliasParams = mutable.LinkedHashMap.empty[FunOrVarId, (Type, IdValue)]
-            paramTrees.foreach {
-              case param@Asts.SimpleParam(paramId, paramTypeTree) =>
-                val paramValue = typeAliasSigScope.newParam(paramId, param.getPosition)
-                val paramType = mkType(paramTypeTree, typeAliasSigScope)(using Map.empty)
-                typeAliasParams(paramId) = (paramType, paramValue)
-                typeAliasSigScope.getLocalValuesContextUnsafe.saveNewLocal(paramId, paramValue, typeAliasSigScope, ReassigPermission.Val, Some(paramType))
-            }
+            val typeAliasParams = convertSimpleParams(paramTrees, typeAliasSigScope)
             val sig = TypeAliasSignature(typeId, typeParams, SeqMap.from(typeAliasParams),
               mkType(rhsTrees, typeAliasSigScope)(using Map.empty), visibility, isOpaque, typeAliasSigScope, df.getPosition)
-            programBuilder.saveSignature(sig, df.getPosition)
+            programBuilder.saveSignature(sig)
+
+          case df@Asts.EffectDef(_, typeParamTrees, paramTrees, resumeTypeTreeOpt, visibility) =>
+
+            given ImportsContext = createImportsCtx(src, None)
+            
+            val effectSigScope = Scope.nestedInside(globalScope, df)
+            val (typeParams, fullTypeParamsCtx) = processTypeParamsAccumulating(TypeParamsContext.empty, typeParamTrees) {
+              convertFunTypeParam(_, effectSigScope)(using Map.empty)
+            }
+
+            given TypeParamsContext = fullTypeParamsCtx
+            
+            val effectParams = convertSimpleParams(paramTrees, effectSigScope)
+            val resumeType = resumeTypeTreeOpt match {
+              case Some(resultTypeTree) => mkType(resultTypeTree, effectSigScope)(using Map.empty)
+              case None => UnitType
+            }
+            val sig = EffectSignature(typeId, typeParams, SeqMap.from(effectParams), resumeType, visibility, effectSigScope, df.getPosition)
+            programBuilder.saveEffect(sig)
         }
       }
       for ((pkgPrefix, df@Asts.SealedInterfaceDef(sealedInterfaceName, typeParamTrees, functionTrees, directSupertypeTrees, visibility)) <- sealedInterfaceDefs) {
@@ -319,7 +331,7 @@ final class IRcorneGenerator(
         val functionsMap = collectFunctions(df, noFunctionsSig, globalScope, allFunctionsB)(using Map.empty)
         val funcs = createIdToSigMapAndCheckBodyExists(functionsMap, sealedInterfaceId, ownerIsAbstractType = true)
         val sealedInterfaceSig = noFunctionsSig.copy(functions = funcs)
-        programBuilder.saveSignature(sealedInterfaceSig, df.getPosition)
+        programBuilder.saveSignature(sealedInterfaceSig)
       }
     }
     addCompanionObjectSignatures(programBuilder, globalScope)
@@ -337,9 +349,22 @@ final class IRcorneGenerator(
     program
   }
 
+  private def convertSimpleParams(paramTrees: List[Asts.SimpleParam], sigScope: Scope)
+                                 (using TypeParamsContext, FunctionInfo, ImportsContext, GlobalValuesContext): mutable.Map[FunOrVarId, (Type, NamedIdValue)] = {
+    val typeAliasParams = mutable.LinkedHashMap.empty[FunOrVarId, (Type, NamedIdValue)]
+    paramTrees.foreach {
+      case param@Asts.SimpleParam(paramId, paramTypeTree) =>
+        val paramValue = sigScope.newParam(paramId, param.getPosition)
+        val paramType = mkType(paramTypeTree, sigScope)(using Map.empty)
+        typeAliasParams(paramId) = (paramType, paramValue)
+        sigScope.getLocalValuesContextUnsafe.saveNewLocal(paramId, paramValue, sigScope, ReassigPermission.Val, Some(paramType))
+    }
+    typeAliasParams
+  }
+
   private def addCompanionObjectSignatures(programBuilder: Program.Builder, globalScope: Scope): Unit = {
     val globalValsCtx = globalScope.valuesCtx
-    val companionObjects = mutable.ListBuffer.empty[(TypeSignature, Option[Position])]
+    val companionObjects = mutable.ListBuffer.empty[TypeSignature]
     for ((tid, tSig) <- programBuilder.currentSignaturesView) {
       tSig match {
         case tSig: ObjectSignature =>
@@ -401,7 +426,7 @@ final class IRcorneGenerator(
             allOverloadsGenerated = paramsListSize < 0 || constructorParams(paramsListSize).defaultInitializerOpt.isEmpty
           }
           val companionObjSig = ObjectSignature(companionId, constructorsB.result(), List.empty, TypeVisibility.Public, Scope.nestedInsideNodeOpt(globalScope, None), tSig.declPosOpt)
-          companionObjects.addOne(companionObjSig, tSig.declPosOpt)
+          companionObjects.addOne(companionObjSig)
         case _ => ()
       }
     }
@@ -1254,6 +1279,10 @@ final class IRcorneGenerator(
           reportError(s"missing ${Keyword.Else} branch in ${Keyword.If} expression", missingElse.getPosition)
         }
         generateIRExpr(resultVal, UnitLit().withDesugaringSource(missingElse), currScope)
+      case Asts.TryWith(body, effectType, typeArgs, args, handler) =>
+        ???
+      case Asts.ResumeExpr(optVal) =>
+        ???
       case Asts.Sequence(stats, result) =>
         for (stat <- stats) {
           generateIR(stat, currScope, newScopeIfBlock = true)
@@ -1522,7 +1551,9 @@ final class IRcorneGenerator(
           failIllegalConstruct("instructions sequence")
         case Asts.MissingElse() => failIllegalConstruct(s"missing ${Keyword.Else}")
         case Asts.ClosureDef(params, body) => failIllegalConstruct("closure definition")
-        case Asts.IfExpr(cond, thenBr, elseBr) => failIllegalConstruct("if expression")
+        case Asts.IfExpr(cond, thenBr, elseBr) => failIllegalConstruct(s"${Keyword.If} expression")
+        case Asts.TryWith(body, effectType, typeArgs, args, handler) => failIllegalConstruct(s"${Keyword.Try} expression")
+        case Asts.ResumeExpr(optVal) => failIllegalConstruct(s"${Keyword.Resume} expression")
         case Asts.Cast(expr, tpe) => failIllegalConstruct("dynamic cast or conversion")
         case Asts.HybridCast(expr) => failIllegalConstruct("dynamic weak cast")
         case Asts.TypeTest(expr, Asts.NamedTypeTree(typeNameRaw, Nil, Nil)) =>

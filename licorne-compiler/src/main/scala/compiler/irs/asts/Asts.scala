@@ -126,7 +126,7 @@ object Asts {
   sealed abstract class TopLevelDef extends Ast {
     def name: String
 
-    def typeParams: List[TypeParamWithVariance]
+    def typeParams: List[TypeParam]
 
     var visibility: TypeVisibility
   }
@@ -225,12 +225,22 @@ object Asts {
   final case class TypeAliasDef(
                                  name: String,
                                  typeParams: List[TypeParamWithVariance],
-                                 params: List[TypeAliasParam],
+                                 params: List[SimpleParam],
                                  rhs: TypeTree,
                                  var visibility: TypeVisibility,
                                  isOpaque: Boolean
                                ) extends TopLevelDef {
     override def children: List[Ast] = typeParams ++ params :+ rhs
+  }
+
+  final case class EffectDef(
+                              name: String,
+                              typeParams: List[TypeParamWithoutVariance],
+                              params: List[SimpleParam],
+                              resumeTypeOpt: Option[TypeTree],
+                              var visibility: TypeVisibility
+                            ) extends TopLevelDef {
+    override def children: List[Ast] = typeParams ++ params ++ resumeTypeOpt
   }
 
   sealed trait Param extends Ast {
@@ -247,11 +257,6 @@ object Asts {
   }
 
   sealed trait DataclassParam extends Param {
-    val paramId: FunOrVarId
-    val paramTypeTree: TypeTree
-  }
-
-  sealed trait TypeAliasParam extends Param {
     val paramId: FunOrVarId
     val paramTypeTree: TypeTree
   }
@@ -273,7 +278,7 @@ object Asts {
     override def children: List[Ast] = List(paramTypeTree)
   }
 
-  final case class SimpleParam(paramId: FunOrVarId, paramTypeTree: TypeTree) extends ClassParam, DataclassParam, NonThisFunctionParam, TypeAliasParam {
+  final case class SimpleParam(paramId: FunOrVarId, paramTypeTree: TypeTree) extends ClassParam, DataclassParam, NonThisFunctionParam {
     override def children: List[Ast] = List(paramTypeTree)
   }
 
@@ -473,6 +478,14 @@ object Asts {
     override def children: List[Ast] = List(elemVar, iterated, body)
   }
 
+  final case class TryWith(body: Sequence, effectType: TypeIdentifier, typeArgs: List[TypeTree], args: List[FunOrVarId], handler: Sequence) extends Expr {
+    override def children: List[Ast] = (body :: typeArgs) :+ handler
+  }
+
+  final case class ResumeExpr(optVal: Option[Expr]) extends Expr {
+    override def children: List[Ast] = optVal.toList
+  }
+
   final case class ReturnExpr(optVal: Option[Expr]) extends Expr {
     override def children: List[Ast] = optVal.toList
   }
@@ -508,11 +521,11 @@ object Asts {
   final case class IntRangeTypeTree(lowerBoundOpt: Option[Expr], upperBoundOpt: Option[Expr], upperIncluded: Boolean) extends TypeTree {
     override def children: List[Ast] = lowerBoundOpt.toList ++ upperBoundOpt
   }
-  
+
   final case class SetTypeTree(elems: List[Expr]) extends TypeTree {
     override def children: List[Ast] = elems
   }
-  
+
   final case class NegativeSetTypeTree(baseTypeTree: TypeTree, excludedElems: List[Expr]) extends TypeTree {
     override def children: List[Ast] = baseTypeTree :: excludedElems
   }

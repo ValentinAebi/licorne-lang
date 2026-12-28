@@ -22,6 +22,8 @@ trait DeclSignature {
 
   def typeVarsWithDescr: SeqSet[(TypeVariable, String)]
 
+  def sigScope: Scope
+
   def declPosOpt: Option[Position]
 }
 
@@ -52,7 +54,7 @@ final case class FunctionSignature(
   def paramsWithoutThis: Iterable[(NamedIdValue, Type)] = paramsInclThis.tail
 
   def isPure: Boolean = purity == Purity.Pure
-  
+
   def retTypePossiblyRefinedWithBodyNoSimplify(using globalValsCtx: GlobalValuesContext): Type = publicBodySummaryOpt match {
     case Some(bodySummary) => RefinedType(retType, Equality(globalValsCtx.itValue, bodySummary))
     case None => retType
@@ -111,6 +113,27 @@ final case class FunctionSignature(
   }
 }
 
+final case class EffectSignature(
+                                  effectName: TypeIdentifier,
+                                  typeParams: List[FunctionTypeParamInfo],
+                                  params: SeqMap[FunOrVarId, (Type, NamedIdValue)],
+                                  resumeType: Type,
+                                  visibility: TypeVisibility,
+                                  sigScope: Scope,
+                                  declPosOpt: Option[Position]
+                                ) extends DeclSignature {
+  override def sigName: Identifier = effectName
+
+  override def typeVarsWithDescr: SeqSet[(TypeVariable, String)] = SeqSet(
+    typeParams.flatMap { tp =>
+      tp.upperBoundOpt.toList.flatMap(_.allTypeVariables).map(_ -> s"upper bound of type variable ${tp.tid}")
+        ++ tp.lowerBoundOpt.toList.flatMap(_.allTypeVariables).map(_ -> s"lower bound of type variable ${tp.tid}")
+    } ++ params.flatMap { case (id, (tpe, idVal)) =>
+      tpe.allTypeVariables.map(_ -> s"type of parameter $id")
+    } ++ resumeType.allTypeVariables.map(_ -> s"resumption type of effect $effectName")
+  )
+}
+
 private def printListIfNonEmpty[T](ls: Iterable[T], opening: String, closing: String, sb: StringBuilder): Unit =
   printListIfNonEmpty(ls, opening, closing, sb)((t: T) => t.toString)
 
@@ -138,8 +161,6 @@ sealed trait TypeSignature extends DeclSignature {
   def directSupertypes: List[NamedType]
 
   def visibility: TypeVisibility
-
-  def sigScope: Scope
 
   override def sigName: TypeIdentifier = id
 
@@ -311,7 +332,7 @@ sealed trait ConstructorParam {
   def tpe: Type
 
   def defaultInitializerOpt: Option[Formula]
-  
+
   def hasAutoAccessor: Boolean
 }
 

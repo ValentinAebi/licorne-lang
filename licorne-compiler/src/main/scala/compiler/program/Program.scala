@@ -23,6 +23,7 @@ final case class Program(
                           sealedInterfaces: SeqMap[TypeIdentifier, SealedInterfaceSignature],
                           dataclasses: SeqMap[TypeIdentifier, DataclassSignature],
                           typeAliases: SeqMap[TypeIdentifier, TypeAliasSignature],
+                          effects: SeqMap[TypeIdentifier, EffectSignature],
                           functions: SeqMap[(TypeIdentifier, FunctionDescriptor), IRcorne.Function],
                           fieldInitializers: Map[TypeIdentifier, Map[FunOrVarId, (Iterable[RealInstr], IdValue)]]
                         ) {
@@ -39,18 +40,27 @@ object Program {
 
   final class Builder(er: ErrorReporter, proxyStore: ProxyStore) {
     private val signatures = mutable.LinkedHashMap.empty[TypeIdentifier, TypeSignature]
+    private val effects = mutable.LinkedHashMap.empty[TypeIdentifier, EffectSignature]
     
     def currentSignaturesView: collection.Map[TypeIdentifier, TypeSignature] = signatures
 
     val globalValuesContext: GlobalValuesContext = GlobalValuesContext(proxyStore)
 
-    def saveSignature(sig: TypeSignature, posOpt: Option[Position]): Unit = {
+    def saveSignature(sig: TypeSignature): Unit = {
       if (PrimitiveType.values.exists(_.str == sig.id.toString)) {
-        er.report(Err(IRcorneGeneration, s"identifier ${sig.id} is illegal since it conflicts with a primitive type", posOpt))
+        er.report(Err(IRcorneGeneration, s"identifier ${sig.id} is illegal since it conflicts with a primitive type", sig.declPosOpt))
       } else if (signatures.contains(sig.id)) {
-        er.report(Err(IRcorneGeneration, s"redefinition of type ${sig.id}", posOpt))
+        er.report(Err(IRcorneGeneration, s"redefinition of type ${sig.id}", sig.declPosOpt))
       } else {
         signatures(sig.id) = sig
+      }
+    }
+    
+    def saveEffect(sig: EffectSignature): Unit = {
+      if (effects.contains(sig.effectName)) {
+        er.report(Err(IRcorneGeneration, s"redefinition of effect ${sig.effectName}", sig.declPosOpt))
+      } else {
+        effects(sig.effectName) = sig
       }
     }
 
@@ -82,6 +92,7 @@ object Program {
         sealedInterfaces.result(),
         dataclasses.result(),
         typeAliasesB.result(),
+        SeqMap.from(effects),
         allFunctions,
         allFieldInitializers
       )

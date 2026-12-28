@@ -121,6 +121,21 @@ object IRcorne {
       s"$varIdDescr$joinedVal := phi($afterThenVal, $afterElseVal)"
     }
   }
+  
+  final case class TryVarData(varIdOpt: Option[FunOrVarId], var reachingVals: List[IdValue], joinedVal: IdValue) extends VarData {
+    
+    def addReachingVal(idVal: IdValue): Unit = {
+      reachingVals = idVal :: reachingVals
+    }
+    
+    override def toString: String = {
+      val varIdDescr = varIdOpt match {
+        case Some(varId) => s"$varId: "
+        case None => ""
+      }
+      s"$varIdDescr$joinedVal := phi{${reachingVals.mkString(",")}}"
+    }
+  }
 
   sealed abstract class RealInstr extends Instr
 
@@ -181,6 +196,14 @@ object IRcorne {
     override def producedVals: List[IdValue] = variables.map(_.joinedVal)
 
     override def children: List[Instr] = List(thenBr, elseBr)
+  }
+  
+  final case class TryWithHandler(body: Scope, effectId: TypeIdentifier, var typeArgs: List[Type], args: List[IdValue], handler: Scope, variables: List[TryVarData]) extends ControlFlowInstr {
+    override def consumedVals: List[IdValue] = variables.flatMap(_.reachingVals)
+
+    override def producedVals: List[IdValue] = variables.map(_.joinedVal)
+
+    override def children: List[Instr] = List(body, handler)
   }
 
   // TODO maybe this should become a PseudoInstr?
@@ -304,6 +327,10 @@ object IRcorne {
 
   final case class Return(retVal: IdValue) extends RealInstr, ScopeEndingInstr, PureInstr, ProducesNoVal, NoChildren {
     override def consumedVals: List[IdValue] = List(retVal)
+  }
+  
+  final case class Resume(resumeVal: IdValue) extends RealInstr, ScopeEndingInstr, PureInstr, ProducesNoVal, NoChildren {
+    override def consumedVals: List[IdValue] = List(resumeVal)
   }
 
   final case class Panic(msg: IdValue) extends RealInstr, ScopeEndingInstr, PureInstr, ProducesNoVal, NoChildren {

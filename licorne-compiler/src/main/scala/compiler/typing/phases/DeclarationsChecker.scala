@@ -67,6 +67,9 @@ final class DeclarationsChecker(
           id -> declTyper.typeDataclassSig(dataclassSig)
         },
         programOld.typeAliases,
+        for ((id, effectSig) <- programOld.effects) yield {
+          id -> declTyper.typeEffectSig(effectSig)
+        },
         programOld.functions,
         programOld.fieldInitializers
       )

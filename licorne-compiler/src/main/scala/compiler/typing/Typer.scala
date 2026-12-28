@@ -1126,7 +1126,7 @@ final class Typer(
     convertedField
   }
 
-  def typeStableField(field: StableField, owner: UserInstantiableTypeSig, typeParamsCtx: TypeParamsContext, posOpt: Option[Position], isEncapsulatedField: Boolean): StableField = {
+  def typeStableField(field: StableField, owner: DeclSignature, typeParamsCtx: TypeParamsContext, posOpt: Option[Position], isEncapsulatedField: Boolean): StableField = {
     given TypeParamsContext = typeParamsCtx
 
     val sigScope = owner.sigScope
@@ -1304,6 +1304,28 @@ final class Typer(
     val directSupertypesInst = typeSuperTypesAsPossiblySealedInterfaces(dataclassSig, resolutionCtx, fullTypeParamsCtx)
     checkingAllTypeVarsResolved {
       DataclassSignature(id, typeParamsInst, fieldsInst, functionsInst, directSupertypesInst, visibility, sigScope, declPosOpt)
+    }
+  }
+  
+  def typeEffectSig(effectSig: EffectSignature): EffectSignature = solver.onNewFrame {
+    val EffectSignature(id, typeParamsRaw, paramsRaw, resumeTypeRaw, visibility, sigScope, declPosOpt) = effectSig
+    
+    checkTypeParamsAreDistinct(typeParamsRaw, declPosOpt)
+    val (typeParamsInst, fullTypeParamsCtx) = processTypeParamsAccumulating(TypeParamsContext.empty, typeParamsRaw) {
+      typeFunTypeParam(_, sigScope, declPosOpt)
+    }
+    
+    given TypeParamsContext = fullTypeParamsCtx
+
+    val paramsInst = mutable.LinkedHashMap.empty[FunOrVarId, (Type, NamedIdValue)]
+    for (paramId, (paramTypeRaw, idVal)) <- paramsRaw do {
+      val paramTypeInst = instantiateType(paramTypeRaw, None, effectSig.sigScope, effectSig.declPosOpt)
+      sigScope.saveType(idVal, paramTypeInst)
+      paramsInst.addOne(paramId -> (paramTypeInst, idVal))
+    }
+    val resumeTypeInst = instantiateType(resumeTypeRaw, None, sigScope, declPosOpt)
+    checkingAllTypeVarsResolved {
+      EffectSignature(id, typeParamsInst, SeqMap.from(paramsInst), resumeTypeInst, visibility, sigScope, declPosOpt)
     }
   }
 
