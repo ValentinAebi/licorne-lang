@@ -249,9 +249,9 @@ final class IRcornePrinter(
           }
         }
         pps.add("END IF")
-      case IRcorne.TryWithHandler(body, effectId, typeArgs, args, handler, variables) =>
+      case IRcorne.TryWithHandler(capability, body, effectId, typeArgs, args, handler, variables) =>
         pps.add("TRY").indentln {
-          pps.add("body: ")
+          pps.add(s"body (with capability ${maybeTyped(capability, scope)}): ")
           printScope(body)
           pps.newLine().add(s"effect: $effectId")
           printTypeArgsList(typeArgs)

@@ -478,7 +478,14 @@ object Asts {
     override def children: List[Ast] = List(elemVar, iterated, body)
   }
 
-  final case class TryWith(body: Sequence, effectType: TypeIdentifier, typeArgs: List[TypeTree], args: List[FunOrVarId], handler: Sequence) extends Expr {
+  final case class TryWith(
+                            capabilityId: FunOrVarId,
+                            body: Sequence,
+                            effectType: TypeIdentifier,
+                            typeArgs: List[TypeTree],
+                            args: List[FunOrVarId],
+                            handler: Sequence
+                          ) extends Expr {
     override def children: List[Ast] = (body :: typeArgs) :+ handler
   }
 

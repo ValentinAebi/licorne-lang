@@ -323,7 +323,7 @@ final class Typer(
           currScope.markHasExited()
         }
 
-      case TryWithHandler(body, effectId, typeArgs, args, handler, variables) =>
+      case TryWithHandler(capability, body, effectId, typeArgs, args, handler, variables) =>
         ???
 
       case staticTypeAssert@StaticTypeAssert(value, rawType) =>

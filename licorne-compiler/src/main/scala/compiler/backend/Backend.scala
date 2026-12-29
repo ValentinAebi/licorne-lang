@@ -617,7 +617,7 @@ final class Backend(
         cb.labelBinding(afterDisjLabel)
         cb.nop()
 
-      case IRcorne.TryWithHandler(body, effectId, typeArgs, args, handler, variables) =>
+      case IRcorne.TryWithHandler(capability, body, effectId, typeArgs, args, handler, variables) =>
         ???
 
       case IRcorne.StaticTypeAssert(value, tpe) => ()

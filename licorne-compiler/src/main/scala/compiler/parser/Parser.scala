@@ -680,11 +680,11 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
 
   private lazy val tryWith: P[TryWith] = withDescription(s"a $Try expression") {
     recursive {
-      kw(Try).ignored ::: openBrace ::: statsSeq ::: closeBrace ::: kw(With).ignored
+      kw(Try).ignored ::: verticalBar ::: funOrVarId ::: verticalBar ::: openBrace ::: statsSeq ::: closeBrace ::: kw(With).ignored
         ::: possiblyPrefixedTypeNameWithSharp ::: typeArgsListOpt ::: opt(openParenth ::: repeatWithSep(funOrVarId, comma) ::: closeParenth)
         ::: openBrace ::: statsSeq ::: closeBrace map {
-        case bodyStats ^: effectName ^: tArgsOpt ^: argsOpt ^: handlerStats =>
-          TryWith(mkSequence(bodyStats), effectName, tArgsOpt.getOrElse(List.empty), argsOpt.getOrElse(List.empty), mkSequence(handlerStats))
+        case capabilityId ^: bodyStats ^: effectName ^: tArgsOpt ^: argsOpt ^: handlerStats =>
+          TryWith(capabilityId, mkSequence(bodyStats), effectName, tArgsOpt.getOrElse(List.empty), argsOpt.getOrElse(List.empty), mkSequence(handlerStats))
       }
     }
   }

@@ -40,18 +40,18 @@ object IRcorne {
     def getAstNodeOpt: Option[Ast] = astNodeOpt
 
     def getPosition: Option[Position] = getAstNodeOpt.flatMap(_.getPosition)
-    
+
     def setIdxInScope(idx: Int): Unit = {
       if (idxInScopeOpt.isDefined) {
         throw IllegalStateException("index in scope already set")
       }
       idxInScopeOpt = Some(idx)
     }
-    
+
     def getIdxInScopeOpt: Option[Int] = idxInScopeOpt
 
     def consumedVals: List[IdValue]
-    
+
     def producedVals: List[IdValue]
 
     def freeVals: SeqSet[IdValue] = {
@@ -63,9 +63,9 @@ object IRcorne {
       }
       SeqSet(consumed diff produced)
     }
-    
+
     def children: List[Instr]
-    
+
     def traversePreOrder(action: Instr => Unit): Unit = {
       action(this)
       for (child <- children) {
@@ -121,13 +121,13 @@ object IRcorne {
       s"$varIdDescr$joinedVal := phi($afterThenVal, $afterElseVal)"
     }
   }
-  
+
   final case class TryVarData(varIdOpt: Option[FunOrVarId], var reachingVals: List[IdValue], joinedVal: IdValue) extends VarData {
-    
+
     def addReachingVal(idVal: IdValue): Unit = {
       reachingVals = idVal :: reachingVals
     }
-    
+
     override def toString: String = {
       val varIdDescr = varIdOpt match {
         case Some(varId) => s"$varId: "
@@ -151,12 +151,12 @@ object IRcorne {
     this: Instr =>
     override final def consumedVals: List[IdValue] = List.empty
   }
-  
+
   sealed trait ProducesNoVal {
     this: Instr =>
     override def producedVals: List[IdValue] = List.empty
   }
-  
+
   sealed trait NoChildren {
     this: Instr =>
     override def children: List[Instr] = List.empty
@@ -167,7 +167,7 @@ object IRcorne {
   final case class Loop(cond: Scope, condVal: IdValue, body: Scope, var variables: List[LoopVarData]) extends ControlFlowInstr {
     private var inferredIterCntOpt: Option[Formula] = None
     private var loopProvablyEnteredFlag: Boolean = false
-    
+
     def getInferredIterCnt: Option[Formula] = inferredIterCntOpt
 
     def setInferredIterCnt(cnt: Formula): Unit = {
@@ -176,13 +176,13 @@ object IRcorne {
       }
       inferredIterCntOpt = Some(cnt)
     }
-    
+
     def markProvablyEntered(): Unit = {
       loopProvablyEnteredFlag = true
     }
-    
+
     def isProvablyEntered: Boolean = loopProvablyEnteredFlag
-    
+
     override def consumedVals: List[IdValue] = condVal :: variables.flatMap(vd => List(vd.beforeLoopVal, vd.bodyLastVal))
 
     override def producedVals: List[IdValue] = variables.map(_.inCondVal)
@@ -197,11 +197,19 @@ object IRcorne {
 
     override def children: List[Instr] = List(thenBr, elseBr)
   }
-  
-  final case class TryWithHandler(body: Scope, effectId: TypeIdentifier, var typeArgs: List[Type], args: List[IdValue], handler: Scope, variables: List[TryVarData]) extends ControlFlowInstr {
+
+  final case class TryWithHandler(
+                                   capability: IdValue,
+                                   body: Scope,
+                                   effectId: TypeIdentifier,
+                                   var typeArgs: List[Type],
+                                   args: List[IdValue],
+                                   handler: Scope,
+                                   variables: List[TryVarData]
+                                 ) extends ControlFlowInstr {
     override def consumedVals: List[IdValue] = variables.flatMap(_.reachingVals)
 
-    override def producedVals: List[IdValue] = variables.map(_.joinedVal)
+    override def producedVals: List[IdValue] = capability :: variables.map(_.joinedVal)
 
     override def children: List[Instr] = List(body, handler)
   }
@@ -240,15 +248,15 @@ object IRcorne {
   }
 
   final case class AssignIntConst(assigned: IdValue, src: Int) extends AssigningInstr, PureInstr, ConsumesNoVal, NoChildren
-  
+
   final case class AssignDoubleConst(assigned: IdValue, src: Double) extends AssigningInstr, PureInstr, ConsumesNoVal, NoChildren
 
   final case class AssignBoolConst(assigned: IdValue, src: Boolean) extends AssigningInstr, PureInstr, ConsumesNoVal, NoChildren
-  
+
   final case class AssignCharConst(assigned: IdValue, src: Char) extends AssigningInstr, PureInstr, ConsumesNoVal, NoChildren
 
   final case class AssignStringConst(assigned: IdValue, src: String) extends AssigningInstr, PureInstr, ConsumesNoVal, NoChildren
-  
+
   final case class MkArrayLiteral(assigned: IdValue, elements: List[IdValue]) extends AssigningInstr, PureInstr, NoChildren {
     override def consumedVals: List[IdValue] = elements
   }
@@ -272,7 +280,7 @@ object IRcorne {
   final case class Or(assigned: IdValue, lhs: IdValue, rhs: IdValue) extends AssigningInstr, PureInstr, BinaryOp
 
   final case class Equal(assigned: IdValue, lhs: IdValue, rhs: IdValue) extends AssigningInstr, PureInstr, BinaryOp
-  
+
   final case class RefEqual(assigned: IdValue, lhs: IdValue, rhs: IdValue) extends AssigningInstr, PureInstr, BinaryOp
 
   final case class Leq(assigned: IdValue, lhs: IdValue, rhs: IdValue) extends AssigningInstr, PureInstr, BinaryOp
@@ -307,7 +315,7 @@ object IRcorne {
 
   final case class Conversion(assigned: IdValue, inValue: IdValue, targetType: Type) extends AssigningInstr, PureInstr, NoChildren {
     private var tConvOpt: Option[Option[TypeConversion]] = None
-    
+
     def resolveTypeConversion(tcOpt: Option[TypeConversion]): Unit = {
       tConvOpt = Some(tcOpt)
     }
@@ -328,7 +336,7 @@ object IRcorne {
   final case class Return(retVal: IdValue) extends RealInstr, ScopeEndingInstr, PureInstr, ProducesNoVal, NoChildren {
     override def consumedVals: List[IdValue] = List(retVal)
   }
-  
+
   final case class Resume(resumeVal: IdValue) extends RealInstr, ScopeEndingInstr, PureInstr, ProducesNoVal, NoChildren {
     override def consumedVals: List[IdValue] = List(resumeVal)
   }
@@ -349,7 +357,7 @@ object IRcorne {
     }
 
     def isNonNullAssertion: Boolean = modeOpt.contains(AssertNonNull)
-    
+
     def getModeOpt: Option[HybridCastMode] = modeOpt
 
     def getModeUnsafe: HybridCastMode = getModeOpt.get
@@ -457,9 +465,9 @@ object IRcorne {
       }
       solver.takeType(idVal, tpe)
     }
-    
+
     def directGetType(idVal: IdValue): Option[Type] = types.get(idVal)
-    
+
     def unsafeDirectSaveType(idVal: IdValue, tpe: Type): Unit = {
       types.put(idVal, tpe)
     }
@@ -514,7 +522,7 @@ object IRcorne {
         outScopeOpt.flatMap(_.typeOfNoSmartcast(idValue))
       }
     }
-    
+
     def hasNonNothingTypeFor(idValue: IdValue): Boolean =
       typeOfNoSmartcast(idValue).exists(_ != NothingType)
 
@@ -646,7 +654,7 @@ object IRcorne {
     case AssertPredicate(predicate: Formula, compiledPredicate: Iterable[RealInstr], resultValue: IdValue)
   }
 
-  extension(instr: Instr) def isObviouslyPure: Boolean = instr match {
+  extension (instr: Instr) def isObviouslyPure: Boolean = instr match {
     case _: PureInstr => true
     case Loop(cond, condVal, body, variables) =>
       cond.isObviouslyPure && body.isObviouslyPure

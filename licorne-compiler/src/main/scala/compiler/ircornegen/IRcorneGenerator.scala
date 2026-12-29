@@ -1277,11 +1277,13 @@ final class IRcorneGenerator(
           reportError(s"missing ${Keyword.Else} branch in ${Keyword.If} expression", missingElse.getPosition)
         }
         generateIRExpr(resultVal, UnitLit().withDesugaringSource(missingElse), currScope)
-      case tryWithTree@Asts.TryWith(bodyTree, effectTypeId, typeArgTrees, effectArgIds, handlerTree) =>
+      case tryWithTree@Asts.TryWith(capabilityId, bodyTree, effectTypeId, typeArgTrees, effectArgIds, handlerTree) =>
         val body = Scope.nestedInside(currScope, bodyTree)
         val handler = Scope.nestedInside(currScope, handlerTree)
         val typeArgs = typeArgTrees.map(mkType(_, currScope))
         val effectArgs = effectArgIds.map(handler.newParam(_, handlerTree.getPosition))
+        val capabilityVal = body.newParam(capabilityId, tryWithTree.getPosition)
+        body.getLocalValuesContextUnsafe.saveNewLocal(capabilityId, capabilityVal, body, ReassigPermission.Val, None)
         val bodyResVal = currScope.newIntermediate("bodyres")
         val handlerResVal = currScope.newIntermediate("handlerres")
         val tryResVal = currScope.newIntermediate("tryval")
@@ -1300,7 +1302,7 @@ final class IRcorneGenerator(
           }
           currScope.getLocalValuesContextUnsafe.remap(varId, joinedVal)
         }
-        currScope.saveInstr(TryWithHandler(body, effectTypeId, typeArgs, effectArgs, handler, tryVariablesB.result()), tryWithTree)
+        currScope.saveInstr(TryWithHandler(capabilityVal, body, effectTypeId, typeArgs, effectArgs, handler, tryVariablesB.result()), tryWithTree)
         Some(tryResVal)
       case Asts.Sequence(stats, result) =>
         for (stat <- stats) {
@@ -1574,7 +1576,7 @@ final class IRcorneGenerator(
         case Asts.MissingElse() => failIllegalConstruct(s"missing ${Keyword.Else}")
         case Asts.ClosureDef(params, body) => failIllegalConstruct("closure definition")
         case Asts.IfExpr(cond, thenBr, elseBr) => failIllegalConstruct(s"${Keyword.If} expression")
-        case Asts.TryWith(body, effectType, typeArgs, args, handler) => failIllegalConstruct(s"${Keyword.Try} expression")
+        case Asts.TryWith(capabilityId, body, effectType, typeArgs, args, handler) => failIllegalConstruct(s"${Keyword.Try} expression")
         case Asts.ResumeExpr(optVal) => failIllegalConstruct(s"${Keyword.Resume} expression")
         case Asts.Cast(expr, tpe) => failIllegalConstruct("dynamic cast or conversion")
         case Asts.HybridCast(expr) => failIllegalConstruct("dynamic weak cast")
