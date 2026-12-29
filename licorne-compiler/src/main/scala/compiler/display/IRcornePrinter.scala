@@ -315,6 +315,9 @@ final class IRcornePrinter(
         pps.add(s"INVK-MTH ${maybeTyped(assigned, scope)} := $receiver.$func")
         printTypeArgsList(typeArgs)
         printArgsList(args)
+      case InvokeEffect(assigned, capability, args) =>
+        pps.add(s"INVK-EFFECT ${maybeTyped(assigned, scope)} := $capability")
+        printArgsList(args)
       case InvokeClosure(assigned, callee, _, args) =>
         pps.add(s"INVK-CLOSURE ${maybeTyped(assigned, scope)} := $callee" ++ args.mkString("(", ",", ")"))
       case MkClosure(assigned, params, body, uniqueRetOpt, declaredPure, closureTypeName) =>

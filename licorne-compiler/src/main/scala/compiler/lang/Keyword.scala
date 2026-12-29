@@ -6,6 +6,7 @@ enum Keyword(val str: String) {
   case Companion extends Keyword("companion")
   case Constructor extends Keyword("constructor")   // do not remove, useful to prevent users from using it as an identifier
   case Data extends Keyword("data")
+  case Do extends Keyword("do")
   case Effect extends Keyword("effect")
   case Else extends Keyword("else")
   case Fun extends Keyword("fun")

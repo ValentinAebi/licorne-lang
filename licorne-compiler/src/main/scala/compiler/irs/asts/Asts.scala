@@ -383,6 +383,10 @@ object Asts {
   final case class Call(callee: Expr, typeArgs: List[TypeTree], args: List[Expr]) extends Expr {
     override def children: List[Ast] = callee :: typeArgs ++ args
   }
+  
+  final case class DoExpr(capability: VariableRef, args: List[Expr]) extends Expr {
+    override def children: List[Ast] = capability :: args
+  }
 
   final case class UnaryOp(operator: Operator, operand: Expr) extends Expr {
     override def children: List[Ast] = List(operand)

@@ -298,6 +298,10 @@ object IRcorne {
   final case class InvokeFunc(assigned: IdValue, receiver: IdValue, var func: InvocationTarget, var typeArgs: List[Type], args: List[IdValue]) extends AssigningInstr, NoChildren {
     override def consumedVals: List[IdValue] = receiver :: args
   }
+  
+  final case class InvokeEffect(assigned: IdValue, capability: IdValue, args: List[IdValue]) extends AssigningInstr, NoChildren {
+    override def consumedVals: List[IdValue] = capability :: args
+  }
 
   final case class InvokeClosure(assigned: IdValue, callee: IdValue, closureTypingTarget: ClosureTypingTarget, args: List[IdValue]) extends AssigningInstr, NoChildren {
     override def consumedVals: List[IdValue] = callee :: args

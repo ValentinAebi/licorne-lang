@@ -168,6 +168,8 @@ final class TypeCandidatesInferrer(
           valsSubst.put(paramVal, argVal)
         }
       }
+    case InvokeEffect(assigned, capability, args) =>
+      ???
     case InvokeClosure(assigned, callee, closureTypingTarget, args) => ()
     case mkClosure@MkClosure(assigned, params, body, uniqueRetOpt, _, closureTypeName) =>
 

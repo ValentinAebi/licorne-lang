@@ -1164,6 +1164,12 @@ final class IRcorneGenerator(
         val args = generateArgsList(argTrees)
         currScope.saveInstr(InvokeClosure(resultVal, calleeVal, target, args), expr)
         Some(ClosureCall(calleeVal, target, args))
+      case doExpr@Asts.DoExpr(capabilityTree, argTrees) =>
+        val capabilityVal = currScope.newIntermediate("cap")
+        generateIRExpr(capabilityVal, capabilityTree, currScope)
+        val args = generateArgsList(argTrees)
+        currScope.saveInstr(InvokeEffect(resultVal, capabilityVal, args), doExpr)
+        None
       case Asts.UnaryOp(Operator.Minus, operandTree) =>
         generateUnaryWithProxy(operandTree, NumNeg(resultVal, _), Neg(_))
       case Asts.UnaryOp(Operator.ExclamationMark, operandTree) =>
@@ -1588,6 +1594,7 @@ final class IRcorneGenerator(
         case Asts.TypeTest(expr, tpe) => failIllegalConstruct(s"cast to $tpe")
         case Asts.ReturnExpr(optVal) => failIllegalConstruct("return expression")
         case Asts.PanicExpr(msg) => failIllegalConstruct("panic expression")
+        case Asts.DoExpr(capability, args) => failIllegalConstruct("do expression")
       }
     }
 

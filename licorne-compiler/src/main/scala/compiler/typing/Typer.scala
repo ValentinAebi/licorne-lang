@@ -460,6 +460,9 @@ final class Typer(
           makeDeductionsIfNothing(returnType, currScope)
         }
 
+      case invokeEffect@InvokeEffect(assigned, capability, args) =>
+        ???
+
       case invkClosure@InvokeClosure(assigned, callee, closureTypingTarget, args) =>
         val calleeType = currScope.getCurrentTypeOf(callee)
         val argsValsAndTypes = args.map(arg => Some(arg) -> currScope.getCurrentTypeOf(arg))

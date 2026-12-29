@@ -100,7 +100,7 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
 
   private lazy val funOrVarId = lowName map (NormalFunOrVarId(_))
 
-  private lazy val possiblyPrefixedTypeNameWithSharp = withDescription("a type identifier") {
+  private lazy val typeIdentifier = withDescription("a type identifier") {
     highName OR (sharp ::: dot ::: repeatWithSepNonZero(lowName, dot) ::: dot ::: highName) map {
       case prefixes ^: actualId =>
         TypeIdentifier(prefixes, actualId)
@@ -431,7 +431,7 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
 
   private lazy val nominalTypeTree: P[NominalTypeTree] = withDescription("a named type") {
     recursive {
-      possiblyPrefixedTypeNameWithSharp ::: typeArgsListOpt ::: opt(openParenth ::: repeatWithSepNonZero(dependentExpr, comma) ::: closeParenth) map {
+      typeIdentifier ::: typeArgsListOpt ::: opt(openParenth ::: repeatWithSepNonZero(dependentExpr, comma) ::: closeParenth) map {
         case baseTypeName ^: typeArgsOpt ^: paramsOpt =>
           val primTypeOpt = Types.primTypeFor(baseTypeName).map(PrimitiveTypeTree(_))
           if (primTypeOpt.isDefined && typeArgsOpt.exists(_.nonEmpty)) {
@@ -566,7 +566,7 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
 
   private lazy val itRef = kw(It) map (_ => ItRef())
 
-  private lazy val objectRef = possiblyPrefixedTypeNameWithSharp map (ObjectRef(_))
+  private lazy val objectRef = typeIdentifier map (ObjectRef(_))
 
   private lazy val varRef = funOrVarId map (name => VariableRef(name))
 
@@ -579,7 +579,7 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
   }
 
   private def atomicExpr(using ExprMode): P[Expr] = recursive {
-    varRef OR thisRef OR itRef OR nonNegativeNumericLiteralValue OR nonNumericLiteralValue OR nullRef OR objectRef OR arrayLiteral OR parenthesizedExpr
+    varRef OR thisRef OR itRef OR nonNegativeNumericLiteralValue OR nonNumericLiteralValue OR nullRef OR objectRef OR arrayLiteral OR doExpr OR parenthesizedExpr
   }
 
   private def selectOrIndexingChain(using exprMode: ExprMode) = recursive {
@@ -609,6 +609,14 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
 
   private def parenthesizedExpr(using ExprMode) = recursive {
     openParenth ::: expr ::: closeParenth
+  }
+
+  private lazy val doExpr = withDescription(s"a $Do expression") {
+    recursive {
+      kw(Do).ignored ::: varRef ::: openParenth ::: repeatWithSep(concreteExpr, comma) ::: closeParenth map {
+        case capabilityExpr ^: args => DoExpr(capabilityExpr, args)
+      }
+    }
   }
 
   private lazy val stat: P[Statement] = withDescription("a statement") {
@@ -681,7 +689,7 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
   private lazy val tryWith: P[TryWith] = withDescription(s"a $Try expression") {
     recursive {
       kw(Try).ignored ::: verticalBar ::: funOrVarId ::: verticalBar ::: openBrace ::: statsSeq ::: closeBrace ::: kw(With).ignored
-        ::: possiblyPrefixedTypeNameWithSharp ::: typeArgsListOpt ::: opt(openParenth ::: repeatWithSep(funOrVarId, comma) ::: closeParenth)
+        ::: typeIdentifier ::: typeArgsListOpt ::: opt(openParenth ::: repeatWithSep(funOrVarId, comma) ::: closeParenth)
         ::: openBrace ::: statsSeq ::: closeBrace map {
         case capabilityId ^: bodyStats ^: effectName ^: tArgsOpt ^: argsOpt ^: handlerStats =>
           TryWith(capabilityId, mkSequence(bodyStats), effectName, tArgsOpt.getOrElse(List.empty), argsOpt.getOrElse(List.empty), mkSequence(handlerStats))

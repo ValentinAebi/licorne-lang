@@ -870,6 +870,9 @@ final class Backend(
         ensureAssignable(dealiasedTypeOf(assigned, currScope), funSig.retType, cb)
         genValueStore(assigned, currScope, cb)
 
+      case IRcorne.InvokeEffect(assigned, capability, args) =>
+        ???
+
       case IRcorne.InvokeClosure(assigned, callee, closureTypingTarget, args) =>
         genValueLoad(callee, currScope, cb)
         cb.loadConstant(args.size)
