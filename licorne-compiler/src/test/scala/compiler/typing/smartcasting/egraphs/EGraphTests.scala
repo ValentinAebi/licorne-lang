@@ -35,7 +35,7 @@ class EGraphTests {
 
   private val globalValuesContext = GlobalValuesContext(proxyStore)
   private val dummyScope = Scope.root(globalValuesContext)
-  private val program = Program(globalValuesContext, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, Map.empty)
+  private val program = Program(globalValuesContext, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, SeqMap.empty, Map.empty)
   private val dealiasingCtx = DealiasingContext(Map.empty)
 
   private given resolCtx: ResolutionContext = ResolutionContext(program)

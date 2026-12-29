@@ -617,6 +617,9 @@ final class Backend(
         cb.labelBinding(afterDisjLabel)
         cb.nop()
 
+      case IRcorne.TryWithHandler(body, effectId, typeArgs, args, handler, variables) =>
+        ???
+
       case IRcorne.StaticTypeAssert(value, tpe) => ()
 
       case IRcorne.AssignVal(assigned, src) =>
@@ -1021,6 +1024,9 @@ final class Backend(
         }
         cb.return_(tConv.kindFor(retType))
         throw TerminateScopeSignal
+
+      case IRcorne.Resume(resumeVal) =>
+        ???
 
       case IRcorne.Panic(msg) =>
         cb.new_(assertionErrorDesc)

@@ -920,7 +920,7 @@ final class IRcorneGenerator(
       case whileLoop@Asts.WhileLoop(condTree, bodyTree) =>
         val condScope = Scope.nestedInside(currScope, condTree)
         val bodyScope = Scope.nestedInside(condScope, bodyTree)
-        val loopUpdatedVars = externalVarsAssignedIn(whileLoop).toList.flatMap { varId =>
+        val loopUpdatedVars = externalVarsAssignedIn(whileLoop).flatMap { varId =>
           currScope.getLocalValuesContextUnsafe.valueOf(varId) match {
             case KnownAndInitialized(value, defScope, _, _) =>
               val localDeclOpt = currScope.getLocalValuesContextUnsafe.valueOf(varId).declOpt
@@ -1238,9 +1238,7 @@ final class IRcorneGenerator(
         val elseVal = currScope.newIntermediate("else")
         val thenScope = Scope.nestedInside(currScope, thenTree)
         val elseScope = Scope.nestedInside(currScope, elseTree)
-        val thenBrAssignedVars = externalVarsAssignedIn(thenTree)
-        val elseBrAssignedVars = externalVarsAssignedIn(elseTree)
-        val allAssignedVars = SeqSet(thenBrAssignedVars ++ elseBrAssignedVars)
+        val allAssignedVars = externalVarsAssignedIn(thenTree) ++ externalVarsAssignedIn(elseTree)
         for (varId <- allAssignedVars) {
           thenScope.getLocalValuesContextUnsafe.createShallowCopy(varId)
           elseScope.getLocalValuesContextUnsafe.createShallowCopy(varId)
@@ -1254,7 +1252,7 @@ final class IRcorneGenerator(
             case (KnownAndInitialized(thenEndVal, _, _, _), KnownAndInitialized(elseEndVal, _, _, _))
               if !thenScope.hasExited && !elseScope.hasExited && !thenEndVal.isInstanceOf[HeapVarIdValue] && !elseEndVal.isInstanceOf[HeapVarIdValue]
             =>
-              val joinVal = currScope.newVar(varId, currScope.getLocalValuesContextUnsafe.valueOf(varId).declOpt, Some("join"), ifExprTree.getPosition)
+              val joinVal = currScope.newVar(varId, currScope.getLocalValuesContextUnsafe.valueOf(varId).declOpt, Some("ifjoin"), ifExprTree.getPosition)
               variablesB.addOne(DisjunctionVarData(Some(varId), thenEndVal, elseEndVal, joinVal))
               currScope.getLocalValuesContextUnsafe.remap(varId, joinVal)
               proxyStore.saveProxy(joinVal, Phi(thenEndVal, elseEndVal))
@@ -1279,10 +1277,31 @@ final class IRcorneGenerator(
           reportError(s"missing ${Keyword.Else} branch in ${Keyword.If} expression", missingElse.getPosition)
         }
         generateIRExpr(resultVal, UnitLit().withDesugaringSource(missingElse), currScope)
-      case Asts.TryWith(body, effectType, typeArgs, args, handler) =>
-        ???
-      case Asts.ResumeExpr(optVal) =>
-        ???
+      case tryWithTree@Asts.TryWith(bodyTree, effectTypeId, typeArgTrees, effectArgIds, handlerTree) =>
+        val body = Scope.nestedInside(currScope, bodyTree)
+        val handler = Scope.nestedInside(currScope, handlerTree)
+        val typeArgs = typeArgTrees.map(mkType(_, currScope))
+        val effectArgs = effectArgIds.map(handler.newParam(_, handlerTree.getPosition))
+        val bodyResVal = currScope.newIntermediate("bodyres")
+        val handlerResVal = currScope.newIntermediate("handlerres")
+        val tryResVal = currScope.newIntermediate("tryval")
+        val varsAssignedInHandler = externalVarsAssignedIn(handlerTree)
+        sendCapturedVariablesToHeap(varsAssignedInHandler, currScope, tryWithTree)
+        val stackVarsAssignedInBody = externalVarsAssignedIn(bodyTree).diff(varsAssignedInHandler)
+        generateIRExpr(bodyResVal, bodyTree, body)
+        generateIRExpr(handlerResVal, handlerTree, handler)
+        val tryVariablesB = List.newBuilder[TryVarData]
+        tryVariablesB.addOne(TryVarData(None, List(bodyResVal, handlerResVal), tryResVal))
+        for (varId <- stackVarsAssignedInBody) {
+          val vqr = body.getLocalValuesContextUnsafe.valueOf(varId)
+          val joinedVal = currScope.newVar(varId, vqr.declOpt, Some("tryjoin"), tryWithTree.getPosition)
+          vqr.toOption.foreach { valueAtEndOfBody =>
+            tryVariablesB.addOne(TryVarData(Some(varId), List(valueAtEndOfBody), joinedVal))
+          }
+          currScope.getLocalValuesContextUnsafe.remap(varId, joinedVal)
+        }
+        currScope.saveInstr(TryWithHandler(body, effectTypeId, typeArgs, effectArgs, handler, tryVariablesB.result()), tryWithTree)
+        Some(tryResVal)
       case Asts.Sequence(stats, result) =>
         for (stat <- stats) {
           generateIR(stat, currScope, newScopeIfBlock = true)
@@ -1327,17 +1346,7 @@ final class IRcorneGenerator(
           paramValsAndTypesB.addOne(paramVal -> tpe)
           closureParamsScope.getLocalValuesContextUnsafe.saveOrRemap(id, paramVal, closureParamsScope, ReassigPermission.Val, givenTypeOpt)
         }
-        for (varId <- externalVarsAssignedIn(bodyTree) if !currScope.getLocalValuesContextUnsafe.valueOf(varId).toOption.exists(_.isInstanceOf[HeapVarIdValue])) {
-          val heapAddr = currScope.newHeapVar(varId, closureDefTree.getPosition)
-          currScope.saveInstr(MkHeapVar(heapAddr), closureDefTree)
-          currScope.getLocalValuesContextUnsafe.valueOf(varId) match {
-            case KnownAndInitialized(initVal, defScope, reassigStatus, typeAnnotOpt) =>
-              currScope.saveInstr(HeapVarWrite(heapAddr, initVal), closureDefTree)
-              heapAddr.offerAnnotType(typeAnnotOpt)
-            case _ => ()
-          }
-          currScope.getLocalValuesContextUnsafe.remap(varId, heapAddr)
-        }
+        sendCapturedVariablesToHeap(externalVarsAssignedIn(bodyTree), currScope, closureDefTree)
         val paramValsAndTypes = paramValsAndTypesB.result()
         val closureBodyScope = Scope.nestedInside(closureParamsScope, closureDefTree)
         val retValCollector = ReturnCollector.freshUniqueCollector
@@ -1368,6 +1377,19 @@ final class IRcorneGenerator(
             proxyStore.saveProxy(retVal, unitVal)
         }
         currScope.saveInstr(Return(retVal), returnExpr)
+        currScope.getLocalValuesContextUnsafe.markHasExited()
+        None
+      case resumeExpr@Asts.ResumeExpr(resumedValTreeOpt) =>
+        val resumeVal = currScope.newIntermediate("resume")
+        resumedValTreeOpt match {
+          case Some(resumeValTree) =>
+            generateIRExpr(resumeVal, resumeValTree, currScope)
+          case None =>
+            val unitVal = globalValsCtx.unitVal
+            currScope.saveInstr(AssignVal(resumeVal, unitVal), resumeExpr)
+            proxyStore.saveProxy(resumeVal, unitVal)
+        }
+        currScope.saveInstr(Resume(resumeVal), resumeExpr)
         currScope.getLocalValuesContextUnsafe.markHasExited()
         None
       case panicTree@Asts.PanicExpr(msgTree) =>
@@ -1649,12 +1671,26 @@ final class IRcorneGenerator(
       NamedType(name, typeParams.map(mkType(_, scope)), params.flatMap(generateFormula(_, scope, s"argument of $name")(using None)))
   }
 
+  private def sendCapturedVariablesToHeap(capturedVars: Iterable[FunOrVarId], currScope: Scope, tree: Asts.Ast): Unit = {
+    for (varId <- capturedVars if !currScope.getLocalValuesContextUnsafe.valueOf(varId).toOption.exists(_.isInstanceOf[HeapVarIdValue])) {
+      val heapAddr = currScope.newHeapVar(varId, tree.getPosition)
+      currScope.saveInstr(MkHeapVar(heapAddr), tree)
+      currScope.getLocalValuesContextUnsafe.valueOf(varId) match {
+        case KnownAndInitialized(initVal, defScope, reassigStatus, typeAnnotOpt) =>
+          currScope.saveInstr(HeapVarWrite(heapAddr, initVal), tree)
+          heapAddr.offerAnnotType(typeAnnotOpt)
+        case _ => ()
+      }
+      currScope.getLocalValuesContextUnsafe.remap(varId, heapAddr)
+    }
+  }
+
   private def extendWithAnyObj(supertypes: List[NamedType]): List[NamedType] =
     if supertypes.contains(anyObjType) then supertypes else (supertypes :+ anyObjType)
 
-  private def externalVarsAssignedIn(ast: Asts.Ast): Set[FunOrVarId] = {
-    val assigned = mutable.Set.empty[FunOrVarId]
-    val defined = mutable.Set.empty[FunOrVarId]
+  private def externalVarsAssignedIn(ast: Asts.Ast): List[FunOrVarId] = {
+    val assigned = mutable.LinkedHashSet.empty[FunOrVarId]
+    val defined = mutable.LinkedHashSet.empty[FunOrVarId]
     ast.preorderWalk {
       case localDef: Asts.LocalDef =>
         defined.addOne(localDef.localName)
@@ -1665,8 +1701,8 @@ final class IRcorneGenerator(
       }
       case _ => ()
     }
-    val assignedVars = assigned.toSet -- defined
-    assignedVars
+    val assignedVars = assigned.diff(defined)
+    assignedVars.toList
   }
 
   private def checkCallForbiddenMethods(funId: FunOrVarId, callTree: Asts.Call): Unit = {

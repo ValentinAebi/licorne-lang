@@ -103,6 +103,8 @@ final class TypeCandidatesInferrer(
       }
       traverseScope(thenBr, currEnvir)
       traverseScope(elseBr, currEnvir)
+    case TryWithHandler(body, effectId, typeArgs, args, handler, variables) =>
+      ???
     case StaticTypeAssert(value, tpe) =>
       typeCandidatesStore.offerCandidate(value, tpe)
     case AssignVal(assigned, src) =>
@@ -210,6 +212,8 @@ final class TypeCandidatesInferrer(
     case HeapVarWrite(heapVar, newValue) => ()
     case Return(retVal) =>
       typeCandidatesStore.offerCandidate(retVal, currEnvir.expectedResultType)
+    case Resume(resumeVal) =>
+      ???
     case Panic(msg) => ()
     case Cast(inValue, target) => ()
     case HybridCast(inValue) => ()

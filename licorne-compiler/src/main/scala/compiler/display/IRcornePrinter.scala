@@ -249,6 +249,22 @@ final class IRcornePrinter(
           }
         }
         pps.add("END IF")
+      case IRcorne.TryWithHandler(body, effectId, typeArgs, args, handler, variables) =>
+        pps.add("TRY").indentln {
+          pps.add("body: ")
+          printScope(body)
+          pps.newLine().add(s"effect: $effectId")
+          printTypeArgsList(typeArgs)
+          printArgsList(args)
+          pps.newLine().add("handler: ")
+          printScope(handler)
+          pps.newLine()
+          printVarData(variables){
+            case TryVarData(varIdOpt, reachingVals, joinedVal) =>
+              varIdOpt.map(_.toString + ": ").getOrElse("") ++ s"${maybeTyped(joinedVal, scope)} := phi{${args.map(maybeTyped(_, scope)).mkString(",")}}"
+          }
+        }
+        pps.add("END TRY")
       case IRcorne.StaticTypeAssert(assertedValue, tpe) =>
         pps.add(s"TYPE-ASSERT ${maybeTyped(assertedValue, scope)} : $tpe")
       case AssignVal(assigned, src) =>
@@ -319,6 +335,8 @@ final class IRcornePrinter(
         pps.add(s"HEAP-VAR-WR *{$heapVar} := ${maybeTyped(newValue, scope)}")
       case IRcorne.Return(retVal) =>
         pps.add(s"RET ${maybeTyped(retVal, scope)}")
+      case IRcorne.Resume(resumeVal) =>
+        pps.add(s"RESUME ${maybeTyped(resumeVal, scope)}")
       case IRcorne.Panic(msg) =>
         pps.add(s"PANIC ${maybeTyped(msg, scope)}")
       case IRcorne.Cast(inValue, target) =>

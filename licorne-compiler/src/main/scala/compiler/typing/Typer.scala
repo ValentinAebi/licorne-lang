@@ -323,6 +323,9 @@ final class Typer(
           currScope.markHasExited()
         }
 
+      case TryWithHandler(body, effectId, typeArgs, args, handler, variables) =>
+        ???
+
       case staticTypeAssert@StaticTypeAssert(value, rawType) =>
         val valueType = currScope.computeCurrentType(value, staticTypeAssert.getPosition)
         val instantiatedType = instantiateType(rawType, None, currScope, staticTypeAssert.getPosition)
@@ -625,6 +628,9 @@ final class Typer(
             er.reportError("unexpected return in this position", ret.getPosition)
         }
         currScope.markHasExited()
+
+      case Resume(resumeVal) =>
+        ???
 
       case panic@Panic(msg) =>
         val msgType = currScope.computeCurrentType(msg, panic.getPosition)
