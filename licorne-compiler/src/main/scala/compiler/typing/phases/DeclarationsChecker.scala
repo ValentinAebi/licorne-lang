@@ -11,6 +11,7 @@ import compiler.reporting.Errors.ErrorReporter
 import compiler.reasoning.{CounterexampleBox, IntHandlingMode, Reasoning}
 import compiler.reporting.Position
 import compiler.runners.StatsCollector
+import compiler.typing.HandlerContext.NotInHandler
 import compiler.typing.contexts.SubtypingContext.SubtypeCheckingMode.ResolveTypeVars
 import compiler.typing.{ClosureInfo, ClosuresCollector, HeapVarsTypeStore, ScopeKind, SubtypingInfo, TypeCandidatesStore, Typer}
 import compiler.typing.contexts.{DealiasingContext, ResolutionContext, SubtypingContext, TypeParamsContext, TypeVariablesContext}
@@ -84,7 +85,7 @@ final class DeclarationsChecker(
         solver.onNewFrame {
           for ((fieldId, (fieldInitInstructions, fieldInitVal)) <- constructorFields) {
             for (instr <- fieldInitInstructions) {
-              initTyper.typeInstr(instr, tSig.sigScope, BranchingInfo.empty)
+              initTyper.typeInstr(instr, tSig.sigScope, BranchingInfo.empty)(using NotInHandler)
             }
             val fieldType = tSig.constructorParams.get(fieldId).orElse(tSig.encapsulatedFields.get(fieldId)).get.tpe
             val initializerType = tSig.sigScope.getCurrentTypeOf(fieldInitVal)(using proxyStore, simplifier)
@@ -108,7 +109,7 @@ final class DeclarationsChecker(
           for ((paramVal, paramType) <- closureParams) {
             solver.takeType(paramVal, dealiasingCtx.dealiasType(paramType.withTypeVarsExpanded))
           }
-          closureTyper.typeScopeInstructions(closureBody, branchingInfo, ScopeKind.ClosureBody(closureRetType))(using typeParamsCtx)
+          closureTyper.typeScopeInstructions(closureBody, branchingInfo, ScopeKind.ClosureBody(closureRetType))(using NotInHandler, typeParamsCtx)
           if (!closureRetType.isResolved) {
             er.reportError("I could not infer the return type of the closure", closureBody.getPosition)
           } else if (!closureBody.hasExited && closureRetType.withTypeVarsExpanded == UnitType) {

@@ -484,10 +484,10 @@ object IRcorne {
       val maybeNullableType = smartcastFor(formula)
         .orElse(typeOfNoSmartcastIfIdVal(formula))
         .getOrElse(NothingType)
-      maybeNullableType match {
+      (maybeNullableType match {
         case NullableType(nullatedType) if smartcastsEGraph.isKnownNonNull(formula) => nullatedType
         case nonNullableType => nonNullableType
-      }
+      }).withTypeVarsExpanded
     }
 
     def absorbSmartcastsEGraphFrom(src: Scope): Unit = {

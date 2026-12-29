@@ -18,6 +18,7 @@ import compiler.reporting.Position
 import compiler.runners.StatsCollector
 import compiler.stdlib.StdLib
 import compiler.typing.*
+import compiler.typing.HandlerContext.NotInHandler
 import compiler.typing.contexts.*
 import compiler.valproxies.{BranchingInfo, ProxyStore}
 import compiler.valuesconversion.GlobalValuesContext
@@ -146,7 +147,7 @@ final class TypeChecker(
         for ((paramVal, paramType) <- funSig.paramsInclThis) {
           solver.takeType(paramVal, dealiasingCtx.dealiasType(paramType).withTypeVarsExpanded)
         }
-        funcTyper.typeScopeInstructions(funcBody, precondInfos, scopeKind = ScopeKind.FuncBody(funSig.functionName, funSig.retType))
+        funcTyper.typeScopeInstructions(funcBody, precondInfos, scopeKind = ScopeKind.FuncBody(funSig.functionName, funSig.retType))(using NotInHandler)
 
         while (closuresCollector.nonEmpty) {
           val closureInfo@ClosureInfo(closureParams, closureBody, closureRetType, branchingInfo, requiresPurityInBody, typeParamsCtx) = closuresCollector.dequeue()
@@ -156,7 +157,7 @@ final class TypeChecker(
             for ((paramVal, paramType) <- closureParams) {
               solver.takeType(paramVal, dealiasingCtx.dealiasType(paramType.withTypeVarsExpanded))
             }
-            closureTyper.typeScopeInstructions(closureBody, branchingInfo, ScopeKind.ClosureBody(closureRetType))(using typeParamsCtx)
+            closureTyper.typeScopeInstructions(closureBody, branchingInfo, ScopeKind.ClosureBody(closureRetType))(using NotInHandler, typeParamsCtx)
           }
         }
       }

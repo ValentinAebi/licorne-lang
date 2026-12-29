@@ -22,6 +22,7 @@ import compiler.reporting.Errors.ErrorReporter
 import compiler.reporting.Position
 import compiler.stdlib.StdLib
 import compiler.stdlib.StdLib.{arrayLTypeId, sizeFunId, stringLTypeId, stringType}
+import compiler.typing.HandlerContext.{InHandler, NotInHandler}
 import compiler.typing.contexts.{ResolutionContext, *}
 import compiler.typing.contexts.ResolutionContext.{FieldResolResult, FuncResolResult}
 import compiler.typing.contexts.SubtypingContext.{DowncastTargetCheckResult, SubtypeCheckingMode}
@@ -75,7 +76,8 @@ final class Typer(
     meetJoin, proxyStore, typeCandidatesStore, heapVarsTypeStore, solver, typeSimplifier, absInt, globalValuesCtx, er,
     closuresCollectorOpt, allowWriteToIR = false)
 
-  def typeScopeInstructions(scope: Scope, branchInfo: BranchingInfo, scopeKind: ScopeKind = ScopeKind.NotAFunc)(using TypeParamsContext): Unit = {
+  def typeScopeInstructions(scope: Scope, branchInfo: BranchingInfo, scopeKind: ScopeKind = ScopeKind.NotAFunc)
+                           (using HandlerContext, TypeParamsContext): Unit = {
     solver.onNewFrame {
       scope.resetHasExited()
       scope.forTraversal { instrIter =>
@@ -126,17 +128,17 @@ final class Typer(
       }
     }
     for ((f1, f2) <- scope.persistingEqualities) {
-      solver.assertEq(f1, f2, SimplifiedType.from(scope.detectCurrentType(f1)))
+      solver.assertEq(f1, f2, SimplifiedType.from(scope.getCurrentTypeOf(f1)))
     }
   }
 
   def typeInstr(instr: RealInstr, currScope: Scope, branchInfo: BranchingInfo)
-               (using typeParamsCtx: TypeParamsContext): Unit = {
+               (using handlerCtx: HandlerContext, typeParamsCtx: TypeParamsContext): Unit = {
 
     def saveEquality(f1: Formula, f2: Formula, persist: Boolean = false): Unit = {
       if (f1.isPure && f2.isPure) {
         currScope.eMerge(f1, f2, persist)
-        solver.assertEq(f1, f2, SimplifiedType.from(currScope.detectCurrentType(f1)))
+        solver.assertEq(f1, f2, SimplifiedType.from(currScope.getCurrentTypeOf(f1)))
       }
     }
 
@@ -188,7 +190,7 @@ final class Typer(
             }
             feedbackTypeAssumptions(inCondVal) = inBodyType
             feedbackTypeAssumptions.addAll(varEvol.induct.idValsDependencies.flatMap(idVal => if feedbackTypeAssumptions.contains(idVal) then None else {
-              val currType = currScope.detectCurrentType(proxyStore.developDeep(idVal))
+              val currType = currScope.getCurrentTypeOf(proxyStore.developDeep(idVal))
               Option.when(currType != NothingType)(idVal -> currType)
             }))
             val feedbackType =
@@ -206,7 +208,7 @@ final class Typer(
             val afterLoopType = if canProveLoopEntered then feedbackType else inCondType
             deferredAfterLoopTypes.addOne(varDefScope, inCondVal, afterLoopType)
           }) orElse {
-            val beforeLoopType = currScope.detectCurrentType(beforeLoopVal)
+            val beforeLoopType = currScope.getCurrentTypeOf(beforeLoopVal)
             val tpe =
               currScope.getLocalValuesContextUnsafe
                 .valueOf(varId)
@@ -216,9 +218,9 @@ final class Typer(
                   !Types.isExtreme(candidate) && subtypingCtx.isSubtype(beforeLoopType, candidate)(using CheckOnly)
                 })
                 .orElse(typeCandidatesStore.getRelativeCandidates(inCondVal).map { cand =>
-                  meetJoin.computeJoin(bodyScope.detectCurrentType(cand), beforeLoopType)
+                  meetJoin.computeJoin(bodyScope.getCurrentTypeOf(cand), beforeLoopType)
                 }.find(!Types.isExtreme(_)))
-                .getOrElse(discardPredicateIfOnlyEqualities(currScope.detectCurrentType(beforeLoopVal).baseType))
+                .getOrElse(discardPredicateIfOnlyEqualities(currScope.getCurrentTypeOf(beforeLoopVal).baseType))
             varDefScope.saveType(inCondVal, tpe)
             Some(())
           }
@@ -229,14 +231,14 @@ final class Typer(
           closedForm <- rec.asClosedForm(loopIdxVal)
         } yield Equality(inCondVal, closedForm)
         typeScopeInstructions(condScope, branchInfo ++ BranchingInfo.ofAssumptions(closedFormsAssumptions))
-        subtypingCtx.enforceIsSubtype(condScope.detectCurrentType(condVal), BooleanType, s"loop condition must have type $BooleanType", loop.getPosition)
+        subtypingCtx.enforceIsSubtype(condScope.getCurrentTypeOf(condVal), BooleanType, s"loop condition must have type $BooleanType", loop.getPosition)
         val (infoIfCondTrue, infoIfCondFalse) = proxyStore.extractRawBranchingInfos(condVal, branchInfo, currScope)
         typeScopeInstructions(bodyScope, infoIfCondTrue ++ BranchingInfo.ofAssumptions(closedFormsAssumptions))
         deferredAfterLoopTypes.foreach(_.saveType(_, _))
         var checkTermination = true
         for (varData@LoopVarData(varId, beforeLoopVal, condVal, bodyLastVal, varDefScope) <- sortedLoopVars) {
-          val typeAtEndOfBody = bodyScope.detectCurrentType(bodyLastVal)
-          val typeInCond = condScope.detectCurrentType(condVal)
+          val typeAtEndOfBody = bodyScope.getCurrentTypeOf(bodyLastVal)
+          val typeInCond = condScope.getCurrentTypeOf(condVal)
           lazy val msg = currScope.getLocalValuesContextUnsafe.valueOf(varId) match {
             case KnownAndInitialized(value, defScope, reassigStatus, Some(declTypeAnnot)) =>
               s"update of variable $varId in loop violate its type annotation $declTypeAnnot"
@@ -248,7 +250,7 @@ final class Typer(
               s"I could not find a type for variable $varId that stays valid for all iterations of the loop (I attempted with $typeInCond), please provide a type annotation at variable declaration" ++ varDeclPosDescr
           }
           checkTermination &= subtypingCtx.enforceIsSubtype(typeAtEndOfBody, typeInCond, msg, loop.getPosition)
-          val beforeLoopType = currScope.detectCurrentType(beforeLoopVal)
+          val beforeLoopType = currScope.getCurrentTypeOf(beforeLoopVal)
           val afterLoopType = meetJoin.computeJoin(beforeLoopType, typeAtEndOfBody)
           currScope.saveSmartcast(condVal, afterLoopType)
         }
@@ -262,14 +264,14 @@ final class Typer(
         }
 
       case disjunction@Disjunction(condVal, thenBr, elseBr, variables) =>
-        val condType = currScope.computeCurrentType(condVal, disjunction.getPosition)
+        val condType = currScope.getCurrentTypeOf(condVal)
         subtypingCtx.enforceIsSubtype(condType, BooleanType, s"condition must have type $BooleanType", disjunction.getPosition)
         val (infoIfCondTrue, infoIfCondFalse) = proxyStore.extractRawBranchingInfos(condVal, branchInfo, currScope)
         typeScopeInstructions(thenBr, infoIfCondTrue)
         typeScopeInstructions(elseBr, infoIfCondFalse)
         for (varData@DisjunctionVarData(varIdOpt, afterThenVal, afterElseVal, joinedVal) <- variables) {
-          val afterThenValType = thenBr.detectCurrentType(afterThenVal)
-          val afterElseValType = elseBr.detectCurrentType(afterElseVal)
+          val afterThenValType = thenBr.getCurrentTypeOf(afterThenVal)
+          val afterElseValType = elseBr.getCurrentTypeOf(afterElseVal)
           val joinType = {
             if elseBr.hasExited then afterThenValType
             else if thenBr.hasExited then afterElseValType
@@ -327,7 +329,7 @@ final class Typer(
         ???
 
       case staticTypeAssert@StaticTypeAssert(value, rawType) =>
-        val valueType = currScope.computeCurrentType(value, staticTypeAssert.getPosition)
+        val valueType = currScope.getCurrentTypeOf(value)
         val instantiatedType = instantiateType(rawType, None, currScope, staticTypeAssert.getPosition)
         irModif {
           staticTypeAssert.tpe = instantiatedType
@@ -336,7 +338,7 @@ final class Typer(
         currScope.saveSmartcast(value, rawType)
 
       case assignVal@AssignVal(assigned, src) =>
-        val srcType = tryToApplyCandidates(src, currScope.computeCurrentType(src, assignVal.getPosition), currScope, assignVal.getPosition)
+        val srcType = tryToApplyCandidates(src, currScope.getCurrentTypeOf(src), currScope, assignVal.getPosition)
         val assignedType = assigned match {
           case idVal: LocalIdValue =>
             currScope.getLocalValuesContextUnsafe.valueOf(idVal.id).declOpt match {
@@ -374,7 +376,7 @@ final class Typer(
         saveEquality(assigned, cst)
 
       case mkArrayLit@MkArrayLiteral(assigned, elements) =>
-        val types = elements.map(currScope.computeCurrentType(_, mkArrayLit.getPosition))
+        val types = elements.map(currScope.getCurrentTypeOf)
         val candidateElemTypeOpt =
           typeCandidatesStore.getCandidates(assigned)
             .map(_.baseType)
@@ -459,8 +461,8 @@ final class Typer(
         }
 
       case invkClosure@InvokeClosure(assigned, callee, closureTypingTarget, args) =>
-        val calleeType = currScope.computeCurrentType(callee, invkClosure.getPosition)
-        val argsValsAndTypes = args.map(arg => Some(arg) -> currScope.computeCurrentType(arg, invkClosure.getPosition))
+        val calleeType = currScope.getCurrentTypeOf(callee)
+        val argsValsAndTypes = args.map(arg => Some(arg) -> currScope.getCurrentTypeOf(arg))
         val tpe = typeClosureCall(callee, calleeType, closureTypingTarget, argsValsAndTypes, currScope, invkClosure.getPosition)
         currScope.saveType(assigned, tpe)
         tryToResolveTypeVarsUsingCandidates(assigned, tpe)
@@ -469,18 +471,18 @@ final class Typer(
         }
 
       case fr@FieldRead(assigned, owner, field) =>
-        val ownerType = currScope.computeCurrentType(owner, fr.getPosition)
+        val ownerType = currScope.getCurrentTypeOf(owner)
         val tpe = resolveFieldAccess(owner, ownerType, field, currScope, isWrite = false, fr.getPosition)
         currScope.saveType(assigned, proxyStore.developDeepOpt(assigned).flatMap(currScope.smartcastFor).getOrElse(tpe))
 
       case fw@FieldWrite(owner, fieldResolTarget, rhs) =>
-        val ownerType = currScope.computeCurrentType(owner, fw.getPosition)
+        val ownerType = currScope.getCurrentTypeOf(owner)
         val fieldTypeRaw = resolveFieldAccess(owner, ownerType, fieldResolTarget, currScope, isWrite = true, fw.getPosition)
         val fieldTypeSubst = fieldResolTarget.getReceiverSigOpt match {
           case Some(recSig) => fieldTypeRaw.substitute(Map.empty, Map(recSig.sigScope.getLocalValuesContextUnsafe.getThisValue.get -> owner))
           case None => fieldTypeRaw
         }
-        val rhsType = currScope.computeCurrentType(rhs, fw.getPosition)
+        val rhsType = currScope.getCurrentTypeOf(rhs)
         tryToResolveTypeVars(fieldTypeSubst, rhsType)
         subtypingCtx.enforceIsSubtypeExpAct(rhs, rhsType, fieldTypeSubst, s"assignment to field ${fieldResolTarget.fieldId}", currScope, fw.getPosition)
 
@@ -495,7 +497,7 @@ final class Typer(
             heapVarsTypeStore.saveType(heapVar, annot)
           }
         }
-        val newValType = currScope.computeCurrentType(newValue, heapVarWr.getPosition)
+        val newValType = currScope.getCurrentTypeOf(newValue)
         heapVarsTypeStore.getType(heapVar) match {
           case Some(expType) =>
             subtypingCtx.enforceIsSubtypeExpAct(newValue, newValType, expType, "heap-allocated variable assignment", currScope, heapVarWr.getPosition)
@@ -552,7 +554,7 @@ final class Typer(
       case hybridCast@HybridCast(inValue) =>
         given SubtypeCheckingMode = CheckOnly
 
-        val preType = dealiasingCtx.dealiasType(currScope.computeCurrentType(inValue, hybridCast.getPosition)).withTypeVarsExpanded
+        val preType = dealiasingCtx.dealiasType(currScope.getCurrentTypeOf(inValue)).withTypeVarsExpanded
         val targetTypeOpt = typeCandidatesStore.getCandidates(inValue).headOption.map(h => dealiasingCtx.dealiasType(h.withTypeVarsExpanded).withTypeVarsExpanded)
         (preType, targetTypeOpt) match {
           case (preType@NullableType(nullatedType), Some(targetType)) if subtypingCtx.isSubtype(nullatedType, targetType) =>
@@ -604,7 +606,7 @@ final class Typer(
         }
 
       case conv@Conversion(assigned, inValue, targetType) =>
-        val inValTypeBase = requireNonNullable(currScope.computeCurrentType(inValue, conv.getPosition), "converted value", conv.getPosition).baseType
+        val inValTypeBase = requireNonNullable(currScope.getCurrentTypeOf(inValue), "converted value", conv.getPosition).baseType
         TypeConversion.conversionFor(inValTypeBase, targetType) match {
           case _ if inValTypeBase == targetType =>
             conv.resolveTypeConversion(None)
@@ -622,18 +624,25 @@ final class Typer(
             if (executionEnvir.expectedResultType == UnitType && proxyStore.developDeep(retVal) != unitVal) {
               er.warn(s"returned value has no effect, since return type is $UnitType", ret.getPosition)
             }
-            val retValType = currScope.computeCurrentType(retVal, ret.getPosition)
+            val retValType = currScope.getCurrentTypeOf(retVal)
             subtypingCtx.enforceIsSubtypeExpAct(retVal, retValType, executionEnvir.expectedResultType, "return value", currScope, ret.getPosition)
           case None =>
             er.reportError("unexpected return in this position", ret.getPosition)
         }
         currScope.markHasExited()
 
-      case Resume(resumeVal) =>
-        ???
+      case resume@Resume(resumeVal) =>
+        handlerCtx match {
+          case InHandler(expectedResumeType) =>
+            val resumeValType = currScope.getCurrentTypeOf(resumeVal)
+            subtypingCtx.enforceIsSubtypeExpAct(resumeVal, resumeValType, expectedResumeType, "resumption value", currScope, resume.getPosition)
+          case NotInHandler =>
+            er.reportError("cannot resume: not in an effect handler", resume.getPosition)
+        }
+        currScope.markHasExited()
 
       case panic@Panic(msg) =>
-        val msgType = currScope.computeCurrentType(msg, panic.getPosition)
+        val msgType = currScope.getCurrentTypeOf(msg)
         subtypingCtx.enforceIsSubtype(msgType, stringType, s"panic message should have type $stringType", panic.getPosition)
         currScope.markHasExited()
 
@@ -656,7 +665,7 @@ final class Typer(
 
   private def removeIrrelevantVarEvolutions(currScope: Scope, unsortedLoopVars: List[LoopVarData])(using TypeParamsContext): Unit = {
     for (lvd@LoopVarData(varId, beforeLoopVal, inCondVal, bodyLastVal, varDefScope) <- unsortedLoopVars) {
-      if (!subtypingCtx.isSubtype(currScope.detectCurrentType(beforeLoopVal), IntType)(using CheckOnly) || lvd.variableEvolutionOpt.exists { evol =>
+      if (!subtypingCtx.isSubtype(currScope.getCurrentTypeOf(beforeLoopVal), IntType)(using CheckOnly) || lvd.variableEvolutionOpt.exists { evol =>
         evol.bases.exists(dependsOnDoubleVal(_, currScope)) || dependsOnDoubleVal(evol.induct, currScope)
       }) {
         lvd.variableEvolutionOpt = None
@@ -758,7 +767,7 @@ final class Typer(
                  (using typeParamsCtx: TypeParamsContext): Type = er.withReportingSuspendedIf(suspendReporting) {
     val tpe = currScope.smartcastFor(formula).getOrElse {
       val rawType = formula match {
-        case value: IdValue => currScope.computeCurrentType(value, posOpt)
+        case value: IdValue => currScope.getCurrentTypeOf(value)
         case IntConst(value) => IntRangeType.singletonInt(value)
         case DoubleConst(value) => DoubleType
         case BoolConst(value) => BooleanType
@@ -795,7 +804,7 @@ final class Typer(
           NothingType
         case PureClosureValue(params, body, closureVal) =>
           // TODO check that this is safe
-          currScope.detectCurrentType(closureVal)
+          currScope.getCurrentTypeOf(closureVal)
         case Plus(lhs, rhs) =>
           typeNumericBinop(lhs, rhs, currScope, absInt.typePlusType, Operator.Plus, posOpt)
         case Neg(operand) =>
@@ -830,7 +839,7 @@ final class Typer(
         case Phi(terms) =>
           meetJoin.computeJoin(terms.map(typeFormula(_, currScope, posOpt, suspendReporting)))
         case WrappedScope(resVal, wrappedScope) =>
-          typeScopeInstructions(wrappedScope, BranchingInfo.empty)
+          typeScopeInstructions(wrappedScope, BranchingInfo.empty)(using NotInHandler)
           typeFormula(resVal, currScope, posOpt, suspendReporting)
       }
       rawType.withDependenciesTransformed(proxyStore.developNearest(_))
@@ -846,7 +855,7 @@ final class Typer(
 
   private def detectTypeForSmartcast(formula: Formula, scope: Scope)(using TypeParamsContext): Option[Type] = formula match {
     case value: IdValue =>
-      Some(scope.detectCurrentType(value))
+      Some(scope.getCurrentTypeOf(value))
     case Select(owner, field) =>
       if (field.isResolved) {
         Some(field.getInstantiatedTypeUnsafe)
@@ -1415,12 +1424,12 @@ final class Typer(
       solver.assert(assumption)
       val smartcasts = assumption match {
         case LessOrEq(lhs, rhs) =>
-          solver.takeType(lhs, scope.detectCurrentType(lhs))
-          solver.takeType(rhs, scope.detectCurrentType(rhs))
+          solver.takeType(lhs, scope.getCurrentTypeOf(lhs))
+          solver.takeType(rhs, scope.getCurrentTypeOf(rhs))
           leqToSmartcasts(lhs, rhs, scope)
         case LessThan(lhs, rhs) =>
-          solver.takeType(lhs, scope.detectCurrentType(lhs))
-          solver.takeType(rhs, scope.detectCurrentType(rhs))
+          solver.takeType(lhs, scope.getCurrentTypeOf(lhs))
+          solver.takeType(rhs, scope.getCurrentTypeOf(rhs))
           ltToSmartcasts(lhs, rhs, scope)
         case developedAssumption =>
           extractPredicateIntoSmartcastType(developedAssumption, scope).mapVals(typeSimplifier.simplifyType)
@@ -1596,18 +1605,6 @@ final class Typer(
       case _ => errorCase()
     }
   }
-
-  extension (scope: Scope) private def computeCurrentType(formula: Formula, posOpt: Option[Position])
-                                                         (using TypeSimplifier, TypeParamsContext): Type =
-    doComputeCurrentType(scope, formula, Some(posOpt))
-
-  extension (scope: Scope) private def detectCurrentType(formula: Formula)
-                                                        (using TypeSimplifier, TypeParamsContext): Type =
-    doComputeCurrentType(scope, formula, None)
-
-  private def doComputeCurrentType(scope: Scope, formula: Formula, posOptIfShouldReport: Option[Option[Position]])
-                                  (using TypeSimplifier, TypeParamsContext): Type =
-    scope.getCurrentTypeOf(formula).withTypeVarsExpanded
 
   private def typeClosureCall(callee: Formula, calleeType: Type, closureTypingTarget: ClosureTypingTarget, argsAndTypes: List[(Some[Formula], Type)], currScope: Scope, posOpt: Option[Position])
                              (using TypeParamsContext): Type = {
@@ -1846,7 +1843,7 @@ final class Typer(
         for ((paramVal, paramType) <- closureParams) {
           solver.takeType(paramVal, dealiasingCtx.dealiasType(paramType.withTypeVarsExpanded))
         }
-        closureTyper.typeScopeInstructions(closureBody, closureBranchingInfo, ScopeKind.ClosureBody(closureResultType))(using closureTypeParamsCtx)
+        closureTyper.typeScopeInstructions(closureBody, closureBranchingInfo, ScopeKind.ClosureBody(closureResultType))(using NotInHandler, closureTypeParamsCtx)
       }
       val collectedImpurities = closureInfo.getImpurities
       val justDiscoveredPurity = !closureRequiresPurity && collectedImpurities.isEmpty
@@ -1917,9 +1914,9 @@ final class Typer(
 
   private def preResolvePureFunCalls(instr: Instr, currScope: Scope)(using TypeParamsContext): Unit = instr.traversePreOrder {
     case invokeFunc@InvokeFunc(assigned, receiver, func, typeArgs, args) =>
-      dealiasingCtx.dealiasType(currScope.detectCurrentType(proxyStore.developDeep(receiver)).withTypeVarsExpanded).baseTypeAssumingNoAlias match {
+      dealiasingCtx.dealiasType(currScope.getCurrentTypeOf(proxyStore.developDeep(receiver)).withTypeVarsExpanded).baseTypeAssumingNoAlias match {
         case NamedType(tid, _, _) =>
-          val argTypes = args.map(arg => currScope.detectCurrentType(proxyStore.developDeep(arg)))
+          val argTypes = args.map(arg => currScope.getCurrentTypeOf(proxyStore.developDeep(arg)))
           resolutionCtx.resolveFunSig(tid, FunctionDescriptor(func.funId, args.size), argTypes) match {
             case ResolutionContext.FuncResolResult.Success(ownerSig, funSig) if funSig.isPure =>
               func.preResolveAsPure(funSig)
