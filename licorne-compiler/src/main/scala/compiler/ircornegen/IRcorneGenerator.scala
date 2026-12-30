@@ -793,7 +793,7 @@ final class IRcorneGenerator(
     case Some(body) =>
       val funScope = Scope.nestedInside(funSigScope, body)
       for (stat <- body.stats) {
-        generateIR(stat, funScope, newScopeIfBlock = false)(using None, currImplicitFields, returnCollector, FunctionInfo(owner.prefixes, Some(funId)))
+        generateIR(stat, funScope, newScopeIfBlock = false)(using None, currImplicitFields, returnCollector, FunctionInfo(owner.prefixes, Some(funId)), IRGenTryContext.empty)
       }
       IRcorne.Function(owner, funId, Some(funScope))
     case None =>
@@ -802,7 +802,7 @@ final class IRcorneGenerator(
 
   private def generateIR(stat: Asts.Statement, currScope: Scope, newScopeIfBlock: Boolean)
                         (using currItVal: CurrentItVal, currImplicitFields: collection.Map[FunOrVarId, ConstructorParam], returnCollector: ReturnCollector, currFuncInfo: FunctionInfo,
-                         importsCtx: ImportsContext, typeParamsCtx: TypeParamsContext, globalValsCtx: GlobalValuesContext): Unit = {
+                         tryCtx: IRGenTryContext, typeParamsCtx: TypeParamsContext, importsCtx: ImportsContext, globalValsCtx: GlobalValuesContext): Unit = {
     currScope.getLocalValuesContextUnsafe.reportHasExitedIfNeeded(er, stat.getPosition)
     if (currScope.getLocalValuesContextUnsafe.hasExited) {
       currScope.saveInstr(Unreachable(), stat)
@@ -871,9 +871,9 @@ final class IRcorneGenerator(
         val typeAnnotOpt = typeAnnotTreeOpt.map(mkType(_, currScope))
         val newValue = {
           if varIsReassignable then currScope.getLocalValuesContextUnsafe.valueOf(lhsLocalId) match {
-            case vqr@KnownAndInitialized(preVal, defScope, reassigPermission, typeAnnotOpt) =>
+            case vqr@KnownAndInitialized(_, defScope, _, _) =>
               defScope.newVar(lhsLocalId, vqr.declOpt, None, assig.getPosition)
-            case vqr@KnownButUninitialized(_, defScope, reassigPermission, typeAnnotOpt) =>
+            case vqr@KnownButUninitialized(_, defScope, _, _) =>
               defScope.newVar(lhsLocalId, vqr.declOpt, None, assig.getPosition)
             case _ => currScope.newVar(lhsLocalId, currScope.getLocalValuesContextUnsafe.valueOf(lhsLocalId).declOpt, None, assig.getPosition)
           } else currScope.newVal(lhsLocalId, assig.getPosition)
@@ -1006,7 +1006,7 @@ final class IRcorneGenerator(
                               expr: Asts.Expr,
                               currScope: Scope
                             )(using ifGenMode: IfGenerationMode, returnCollector: ReturnCollector, currItVal: CurrentItVal,
-                              currImplicitFields: collection.Map[FunOrVarId, ConstructorParam], typeParamsCtx: TypeParamsContext,
+                              currImplicitFields: collection.Map[FunOrVarId, ConstructorParam], tryCtx: IRGenTryContext, typeParamsCtx: TypeParamsContext,
                               functionInfo: FunctionInfo, importsCtx: ImportsContext, globalValsCtx: GlobalValuesContext): Option[Formula] = {
 
     def recurseOnDesugared(desugaredExpr: Asts.Expr): Option[Formula] =
@@ -1135,7 +1135,8 @@ final class IRcorneGenerator(
         val typeArgs = typeArgsTrees.map(mkType(_, currScope))
         val argVals = generateArgsList(argTrees)
         val invkTarget = InvocationTarget(funId)
-        currScope.saveInstr(InvokeFunc(resultVal, receiverVal, invkTarget, typeArgs, argVals), expr)
+        val valuesSnapshot = currScope.getLocalValuesContextUnsafe.valuesSnapshot
+        currScope.saveInstr(InvokeFunc(resultVal, receiverVal, invkTarget, typeArgs, argVals, valuesSnapshot), expr)
         Option.when(funId != ConstructorFunId)(FunCall(receiverVal, invkTarget, typeArgs, argVals))
       case callTree@Asts.Call(callee@Asts.VariableRef(funId), typeArgTrees, argTrees)
         if !currScope.getLocalValuesContextUnsafe.knows(funId) && currImplicitFields.get(funId).forall(_.hasAutoAccessor) =>
@@ -1148,7 +1149,8 @@ final class IRcorneGenerator(
             val typeArgs = typeArgTrees.map(mkType(_, currScope))
             val argVals = generateArgsList(argTrees)
             val invkTarget = InvocationTarget(targetFunId)
-            currScope.saveInstr(InvokeFunc(resultVal, intermReceiverVal, invkTarget, typeArgs, argVals), expr)
+            val valuesSnapshot = currScope.getLocalValuesContextUnsafe.valuesSnapshot
+            currScope.saveInstr(InvokeFunc(resultVal, intermReceiverVal, invkTarget, typeArgs, argVals, valuesSnapshot), expr)
             Option.when(funId != ConstructorFunId)(FunCall(receiverVal, invkTarget, typeArgs, argVals))
           case None =>
             reportError(s"no receiver found for call to $funId", callTree.getPosition)
@@ -1168,7 +1170,8 @@ final class IRcorneGenerator(
         val capabilityVal = currScope.newIntermediate("cap")
         generateIRExpr(capabilityVal, capabilityTree, currScope)
         val args = generateArgsList(argTrees)
-        currScope.saveInstr(InvokeEffect(resultVal, capabilityVal, args), doExpr)
+        val valuesSnapshot = currScope.getLocalValuesContextUnsafe.valuesSnapshot
+        currScope.saveInstr(InvokeEffect(resultVal, capabilityVal, args, valuesSnapshot), doExpr)
         None
       case Asts.UnaryOp(Operator.Minus, operandTree) =>
         generateUnaryWithProxy(operandTree, NumNeg(resultVal, _), Neg(_))
@@ -1283,11 +1286,12 @@ final class IRcorneGenerator(
           reportError(s"missing ${Keyword.Else} branch in ${Keyword.If} expression", missingElse.getPosition)
         }
         generateIRExpr(resultVal, UnitLit().withDesugaringSource(missingElse), currScope)
-      case tryWithTree@Asts.TryWith(capabilityId, bodyTree, effectTypeId, typeArgTrees, effectArgIds, handlerTree) =>
+      case tryWithTree@Asts.TryWith(capabilityId, bodyTree, effectTypeIdRaw, typeArgTrees, handlerArgIds, handlerTree) =>
+        val effectId = importsCtx.applyImports(effectTypeIdRaw)
         val body = Scope.nestedInside(currScope, bodyTree)
         val handler = Scope.nestedInside(currScope, handlerTree)
         val typeArgs = typeArgTrees.map(mkType(_, currScope))
-        val effectArgs = effectArgIds.map(handler.newParam(_, handlerTree.getPosition))
+        val handlerArgs = handlerArgIds.map(handler.newParam(_, handlerTree.getPosition))
         val capabilityVal = body.newParam(capabilityId, tryWithTree.getPosition)
         body.getLocalValuesContextUnsafe.saveNewLocal(capabilityId, capabilityVal, body, ReassigPermission.Val, None)
         val bodyResVal = currScope.newIntermediate("bodyres")
@@ -1296,19 +1300,26 @@ final class IRcorneGenerator(
         val varsAssignedInHandler = externalVarsAssignedIn(handlerTree)
         sendCapturedVariablesToHeap(varsAssignedInHandler, currScope, tryWithTree)
         val stackVarsAssignedInBody = externalVarsAssignedIn(bodyTree).diff(varsAssignedInHandler)
-        generateIRExpr(bodyResVal, bodyTree, body)
+        for (varId <- stackVarsAssignedInBody) {
+          body.getLocalValuesContextUnsafe.createShallowCopy(varId)
+        }
+        generateIRExpr(bodyResVal, bodyTree, body)(using ifGenMode, returnCollector, currItVal, currImplicitFields, IRGenTryContext(stackVarsAssignedInBody))
+        for (arg <- handlerArgs) {
+          handler.getLocalValuesContextUnsafe.saveNewLocal(arg.id, arg, handler, ReassigPermission.Val, None)
+        }
         generateIRExpr(handlerResVal, handlerTree, handler)
         val tryVariablesB = List.newBuilder[TryVarData]
-        tryVariablesB.addOne(TryVarData(None, List(bodyResVal, handlerResVal), tryResVal))
+        val possibleTryResVals = List(bodyResVal).filter(_ => !body.hasExited) ++ List(handlerResVal).filter(_ => !handler.hasExited)
+        tryVariablesB.addOne(TryVarData(None, possibleTryResVals, List.empty, tryResVal))
         for (varId <- stackVarsAssignedInBody) {
           val vqr = body.getLocalValuesContextUnsafe.valueOf(varId)
           val joinedVal = currScope.newVar(varId, vqr.declOpt, Some("tryjoin"), tryWithTree.getPosition)
           vqr.toOption.foreach { valueAtEndOfBody =>
-            tryVariablesB.addOne(TryVarData(Some(varId), List(valueAtEndOfBody), joinedVal))
+            tryVariablesB.addOne(TryVarData(Some(varId), List.empty, List.empty, joinedVal))
           }
           currScope.getLocalValuesContextUnsafe.remap(varId, joinedVal)
         }
-        currScope.saveInstr(TryWithHandler(capabilityVal, body, effectTypeId, typeArgs, effectArgs, handler, tryVariablesB.result()), tryWithTree)
+        currScope.saveInstr(TryWithHandler(capabilityVal, body, effectId, typeArgs, handlerArgs, handler, tryVariablesB.result()), tryWithTree)
         Some(tryResVal)
       case Asts.Sequence(stats, result) =>
         for (stat <- stats) {
@@ -1574,7 +1585,7 @@ final class IRcorneGenerator(
         case wrappingTarget: (Asts.ClosureDef | Asts.IfExpr) if allowWrappedInstr =>
           val resVal = currScope.newIntermediate("wrapped")
           val scopeToWrap = Scope.nestedInside(currScope, wrappingTarget)
-          generateIRExpr(resVal, wrappingTarget, scopeToWrap)(using summon[IfGenerationMode], ReturnCollector.doNothingCollector)
+          generateIRExpr(resVal, wrappingTarget, scopeToWrap)(using summon[IfGenerationMode], ReturnCollector.doNothingCollector, currItVal, currImplicitFields, IRGenTryContext.empty)
           Some(WrappedScope(resVal, scopeToWrap))
         case Asts.Sequence(stats, result) =>
           // TODO maybe try to collapse assignments when possible?
@@ -1623,6 +1634,8 @@ final class IRcorneGenerator(
     case namedTypeTree: Asts.NamedTypeTree => mkNamedType(namedTypeTree, scope)
     case Asts.ClosureTypeTree(paramTypes, resultType, enforcedPure) =>
       ClosureType(paramTypes.map(mkType(_, scope)), mkType(resultType, scope), enforcedPure)
+    case Asts.CapabilityTypeTree(effectIdRaw, typeArgs) =>
+      CapabilityType(NamedType(importsCtx.applyImports(effectIdRaw), typeArgs.map(mkType(_, scope)), List.empty))
     case Asts.RefinedTypeTree(baseTypeTree, predicateTree) =>
       val baseType = mkType(baseTypeTree, scope)
       generateFormula(predicateTree, scope, "type predicate")(using None) match {

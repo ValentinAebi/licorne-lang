@@ -33,7 +33,8 @@ trait TypesConverter {
       case NamedType(StdLib.arrayTypeId, List(elemType), Nil) =>
         boxingConverter.descriptorFor(elemType).arrayType()
       case NamedType(typeName, typeArgs, args) => descriptorFor(typeName)
-      case ClosureType(params, result, enforcedPure) => descriptorFor(NamedType(StdLib.closureTypeId, List.empty, List.empty))
+      case _: (ClosureType | CapabilityType) =>
+        descriptorFor(NamedType(StdLib.closureTypeId, List.empty, List.empty))
       case UnionType(types) =>
         val descriptors = types.map(descriptorFor)
         if descriptors.size == 1 then descriptors.head
@@ -87,7 +88,7 @@ trait TypesConverter {
     case IntersectionType(types) =>
       types.map(kindFor).find(_ != REFERENCE).getOrElse(REFERENCE)
     case ternaryType: TernaryType => kindFor(ternaryType.toUnion)
-    case tpe: (NamedType | ClosureType) => REFERENCE
+    case tpe: (NamedType | ClosureType | CapabilityType) => REFERENCE
     case RefinedType(baseType, predicate) => kindFor(baseType)
     case intRangeType: IntRangeType if intRangeType.isCharRange => CHAR
     case IntRangeType(_, _) => INT

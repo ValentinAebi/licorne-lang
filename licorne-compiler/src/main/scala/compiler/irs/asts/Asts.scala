@@ -570,5 +570,9 @@ object Asts {
   final case class ClosureTypeTree(paramTypes: List[TypeTree], resultType: TypeTree, enforcedPure: Boolean) extends TypeTree {
     override def children: List[Ast] = paramTypes :+ resultType
   }
+  
+  final case class CapabilityTypeTree(effectId: TypeIdentifier, typeArgs: List[TypeTree]) extends TypeTree {
+    override def children: List[Ast] = typeArgs
+  }
 
 }

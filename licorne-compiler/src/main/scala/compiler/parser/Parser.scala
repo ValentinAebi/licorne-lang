@@ -198,7 +198,7 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
   }
   
   private lazy val effectDef: P[EffectDef] = withDescription("an effect definition") {
-    kw(Effect).ignored ::: highName ::: typeParamsWithoutVarianceListOpt ::: opt(openParenth ::: repeatWithSep(simpleParamTree, comma) ::: closeParenth) ::: opt(typeTree) map {
+    kw(Effect).ignored ::: highName ::: typeParamsWithoutVarianceListOpt ::: opt(openParenth ::: repeatWithSep(simpleParamTree, comma) ::: closeParenth) ::: opt(`->` ::: typeTree) map {
       case effectName ^: tParamsList ^: argsParamsListOpt ^: resumeTypeOpt =>
         EffectDef(effectName, tParamsList, argsParamsListOpt.getOrElse(List.empty), resumeTypeOpt, TypeVisibility.Public)
     }
@@ -381,7 +381,9 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
     openBrace ::: repeatWithSepNonZero(setElem, comma) ::: closeBrace map (SetTypeTree(_))
 
   private lazy val typeTree = withDescription("a type") {
-    recursive(unionTypeTree)
+    recursive {
+      unionTypeTree OR capabilityTypeTree
+    }
   }
 
   private lazy val unionTypeTree: P[TypeTree] = withDescription("a union type") {
@@ -398,6 +400,14 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
       repeatWithSepNonZero(simpleTypeTree OR ternaryTypeTree, ampersand) map {
         case List(singleType) => singleType
         case types => IntersectionTypeTree(types)
+      }
+    }
+  }
+
+  private lazy val capabilityTypeTree: P[CapabilityTypeTree] = withDescription("a capability type") {
+    recursive {
+      kw(Cap).ignored ::: typeIdentifier ::: typeArgsListOpt map {
+        case effectId ^: typeArgsOpt => CapabilityTypeTree(effectId, typeArgsOpt.getOrElse(List.empty))
       }
     }
   }

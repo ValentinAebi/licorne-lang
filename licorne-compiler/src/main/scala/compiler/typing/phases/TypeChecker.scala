@@ -147,7 +147,7 @@ final class TypeChecker(
         for ((paramVal, paramType) <- funSig.paramsInclThis) {
           solver.takeType(paramVal, dealiasingCtx.dealiasType(paramType).withTypeVarsExpanded)
         }
-        funcTyper.typeScopeInstructions(funcBody, precondInfos, scopeKind = ScopeKind.FuncBody(funSig.functionName, funSig.retType))(using NotInHandler)
+        funcTyper.typeScopeInstructions(funcBody, precondInfos, scopeKind = ScopeKind.FuncBody(funSig.functionName, funSig.retType))(using NotInTryBody, NotInHandler)
 
         while (closuresCollector.nonEmpty) {
           val closureInfo@ClosureInfo(closureParams, closureBody, closureRetType, branchingInfo, requiresPurityInBody, typeParamsCtx) = closuresCollector.dequeue()
@@ -157,7 +157,7 @@ final class TypeChecker(
             for ((paramVal, paramType) <- closureParams) {
               solver.takeType(paramVal, dealiasingCtx.dealiasType(paramType.withTypeVarsExpanded))
             }
-            closureTyper.typeScopeInstructions(closureBody, branchingInfo, ScopeKind.ClosureBody(closureRetType))(using NotInHandler, typeParamsCtx)
+            closureTyper.typeScopeInstructions(closureBody, branchingInfo, ScopeKind.ClosureBody(closureRetType))(using NotInTryBody, NotInHandler, typeParamsCtx)
           }
         }
       }

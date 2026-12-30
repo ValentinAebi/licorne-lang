@@ -22,7 +22,7 @@ object Erasure {
       val runtimeTypes = types.map(getRuntimeType)
       runtimeTypes.find(compiledToPrimitiveAssumingNoAlias).getOrElse(runtimeTypes.head)
     case ternaryType: TernaryType => getRuntimeType(ternaryType.toUnion)
-    case ClosureType(params, result, enforcedPure) => NamedType(StdLib.closureTypeId, List.empty, List.empty)
+    case _: (ClosureType | CapabilityType) => NamedType(StdLib.closureTypeId, List.empty, List.empty)
     case tpe: PrimitiveType => tpe
   }
   

@@ -122,10 +122,21 @@ object IRcorne {
     }
   }
 
-  final case class TryVarData(varIdOpt: Option[FunOrVarId], var reachingVals: List[IdValue], joinedVal: IdValue) extends VarData {
+  final case class TryVarData(varIdOpt: Option[FunOrVarId], var reachingVals: List[IdValue], var reachingTypes: List[Type], joinedVal: IdValue) extends VarData {
+    // for debugging and IRcorne printing only
+    private var additionsHistory: List[IdValue | Type | (IdValue, Type)] = reachingVals ++ reachingTypes
 
-    def addReachingVal(idVal: IdValue): Unit = {
-      reachingVals = idVal :: reachingVals
+    def getAdditionsHistory: String = additionsHistory.reverse.map {
+      case (idVal, tpe) => s"${IRLevelFormulaPrinter.prettyprint(idVal)}:$tpe"
+      case other => other.toString
+    }.mkString(", ")
+
+    def isTryResult: Boolean = varIdOpt.isEmpty
+
+    def addReaching(value: IdValue, tpe: Type): Unit = {
+      reachingVals = value :: reachingVals
+      reachingTypes = tpe :: reachingTypes
+      additionsHistory = (value, tpe) :: additionsHistory
     }
 
     override def toString: String = {
@@ -133,7 +144,7 @@ object IRcorne {
         case Some(varId) => s"$varId: "
         case None => ""
       }
-      s"$varIdDescr$joinedVal := phi{${reachingVals.mkString(",")}}"
+      s"$varIdDescr$joinedVal := phi{ $getAdditionsHistory }"
     }
   }
 
@@ -295,11 +306,11 @@ object IRcorne {
     override def consumedVals: List[IdValue] = List(heapVar)
   }
 
-  final case class InvokeFunc(assigned: IdValue, receiver: IdValue, var func: InvocationTarget, var typeArgs: List[Type], args: List[IdValue]) extends AssigningInstr, NoChildren {
+  final case class InvokeFunc(assigned: IdValue, receiver: IdValue, var func: InvocationTarget, var typeArgs: List[Type], args: List[IdValue], valuesSnapshot: Map[FunOrVarId, IdValue]) extends AssigningInstr, NoChildren {
     override def consumedVals: List[IdValue] = receiver :: args
   }
   
-  final case class InvokeEffect(assigned: IdValue, capability: IdValue, args: List[IdValue]) extends AssigningInstr, NoChildren {
+  final case class InvokeEffect(assigned: IdValue, capability: IdValue, args: List[IdValue], valuesSnapshot: Map[FunOrVarId, IdValue]) extends AssigningInstr, NoChildren {
     override def consumedVals: List[IdValue] = capability :: args
   }
 

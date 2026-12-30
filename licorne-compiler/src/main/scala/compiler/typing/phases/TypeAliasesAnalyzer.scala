@@ -45,13 +45,15 @@ final class TypeAliasesAnalyzer(
     checkTypeAliasesCyclicity(programOld, resolutionCtx)
     er.displayAndTerminateIfErrors()
 
-    val allKnowsTypeIdentifiers = programOld.allTypeSignatures.map(_.sigName).toSet
+    val allKnowsTypeIdentifiers = programOld.allTypeSignatures.map(_.sigName).toSet ++ programOld.effects.keys
 
     def checkMentionedTypes(tpe: Type, posDescr: String, currTypeParams: Set[TypeIdentifier], declPosOpt: Option[Position]): Unit = {
-      tpe.traversePreOrder {
+      tpe.traversePreOrderPartial {
+        case CapabilityType(effectType@NamedType(effectId, _, Nil)) if resolutionCtx.isEffect(effectId) => false
         case NamedType(tid, _, _) if !allKnowsTypeIdentifiers.contains(tid) && !currTypeParams.contains(tid) =>
-          er.reportError(s"unknown type in $posDescr: $tid", declPosOpt)
-        case _ => ()
+          er.reportError(s"unknown or malformed type in $posDescr: $tid", declPosOpt)
+          true
+        case _ => true
       }
     }
 

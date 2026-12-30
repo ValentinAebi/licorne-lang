@@ -1,6 +1,7 @@
 package compiler.valuesconversion
 
 import compiler.identifiers.{FunOrVarId, ItId, ThisId}
+import compiler.ircornegen.IRGenTryContext
 import compiler.irs.ircorne.Formulas.IdValue
 import compiler.irs.ircorne.IRcorne.{LocalDecl, Scope}
 import compiler.lang.ReassigPermission
@@ -8,6 +9,7 @@ import compiler.lang.Types.Type
 import compiler.pipeline.CompilationStep
 import compiler.reporting.Errors.{Err, ErrorReporter}
 import compiler.reporting.Position
+import compiler.typing.TypingTryContext
 import compiler.valuesconversion.LocalValuesContext.*
 import compiler.valuesconversion.ValuesContext.LocalInfo
 
@@ -79,6 +81,14 @@ final class LocalValuesContext(val nestedContext: ValuesContext, val level: Int,
       KnownButUninitialized(id, localInfo)
     case None => Unknown(id)
   }
+  
+  def valuesSnapshot(using tryCtx: IRGenTryContext): Map[FunOrVarId, IdValue] =
+    valuesSnapshot(tryCtx.trackedVars)
+  
+  def valuesSnapshot(trackedVars: List[FunOrVarId]): Map[FunOrVarId, IdValue] = Map.from(for {
+    id <- trackedVars
+    idVal <- valueOf(id).toOption
+  } yield id -> idVal)
 
   def getThisValue: Option[IdValue] = valueOf(ThisId).toOption
 

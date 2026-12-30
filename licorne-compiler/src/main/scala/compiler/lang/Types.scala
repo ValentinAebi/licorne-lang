@@ -8,7 +8,7 @@ import compiler.reasoning.{Solver, TypeSimplifier}
 import compiler.reporting.Position
 import compiler.stdlib.StdLib
 import compiler.typing.contexts.{DealiasingContext, ResolutionContext, SubtypingContext, TypeParamsContext}
-import compiler.util.{SeqSet, asIterableOfType}
+import compiler.util.SeqSet
 import compiler.valproxies.ProxyStore
 import compiler.valuesconversion.GlobalValuesContext
 
@@ -34,6 +34,15 @@ object Types {
       action(this)
       for (child <- children) {
         child.traversePreOrder(action)
+      }
+    }
+    
+    def traversePreOrderPartial(action: Type => Boolean): Unit = {
+      val continue = action(this)
+      if (continue) {
+        for (child <- children) {
+          child.traversePreOrderPartial(action)
+        }
       }
     }
   }
@@ -340,7 +349,7 @@ object Types {
 
     override def baseTypeAssumingNoAlias: Type = NullableType(nullatedType.baseTypeAssumingNoAlias)
 
-    override def children: List[Type] = List.empty
+    override def children: List[Type] = List(nullatedType)
 
     override def toString: String = nullatedType match {
       case nullatedType: (RefinedType | UnionType | IntersectionType | TernaryType) => s"($nullatedType)?"
@@ -353,6 +362,16 @@ object Types {
       case nullableType: NullableType => nullableType
       case nonNullType => new NullableType(nonNullType)
     }
+  }
+  
+  final case class CapabilityType(effectType: Type) extends Type {
+    override def formulaDependencies: List[Formula] = effectType.formulaDependencies
+
+    override def baseTypeAssumingNoAlias: Type = this
+
+    override def children: List[Type] = List(effectType)
+
+    override def toString: String = s"${Keyword.Cap} $effectType"
   }
 
   private val typeVarUidGen = new AtomicLong(-1)
@@ -516,6 +535,8 @@ object Types {
         unifyTypes(candBase, shape)
       case (cand, RefinedType(shapeBase, _)) =>
         unifyTypes(cand, shapeBase)
+      case (CapabilityType(candEffect), CapabilityType(shapeEffect)) =>
+        unifyTypes(candEffect, shapeEffect)
       case _ => ()
       // TODO also handle IntersectionTypes / UnionTypes / TernaryTypes?
     }
@@ -542,6 +563,7 @@ object Types {
     case RefinedType(baseType, predicate) => RefinedType(baseType.applyRecursively(tf, ff), ff(predicate))
     case IntRangeType(lowerBoundOpt, upperBoundOpt) => IntRangeType(lowerBoundOpt.map(ff), upperBoundOpt.map(ff))
     case NullableType(nullatedType) => NullableType(nullatedType.applyRecursively(tf, ff))
+    case CapabilityType(effectType) => CapabilityType(effectType.applyRecursively(tf, ff))
     case tv: TypeVariable => tv
   })
 
@@ -685,6 +707,10 @@ object Types {
         for {
           nullatedType <- nullatedType.withTypeVarsSubstituted
         } yield NullableType(nullatedType)
+      case CapabilityType(effectType) =>
+        for {
+          effectType <- effectType.withTypeVarsSubstituted
+        } yield CapabilityType(effectType)
       case tv: TypeVariable => tv.actualTypeIfResolved
     }
   }
@@ -744,6 +770,7 @@ object Types {
       case refType@RefinedType(baseType, predicate) => baseType.isProvablyNonNull || solver.canProveImplication(predicate, LogicalNot(Equality(itVal, nullVal)))
       case IntRangeType(lowerBoundOpt, upperBoundOpt) => true
       case NullableType(nullatedType) => false
+      case CapabilityType(effectType) => true
       case tv: TypeVariable if tv.isResolved => tv.withTypeVarsSubstituted.get.isProvablyNonNull
       case tv: TypeVariable => false
     }

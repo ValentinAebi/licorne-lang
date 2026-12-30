@@ -63,7 +63,7 @@ object FormulasCompilation {
       case Formulas.FunCall(receiver, func, typeArgs, args) => withIntermediateValue { res =>
         val recVal = compileFormula(receiver)
         val argVals = args.map(compileFormula)
-        save(InvokeFunc(res, recVal, if resolTargetsHandlingMode == Copy then func.copy else func, typeArgs, argVals))
+        save(InvokeFunc(res, recVal, if resolTargetsHandlingMode == Copy then func.copy else func, typeArgs, argVals, Map.empty))
       }
 
       case Formulas.ClosureCall(callee, closureTypingTarget, args) => withIntermediateValue { res =>

@@ -143,6 +143,8 @@ final class SubtypingContext(
   // TODO memoize? But we need to take smartcasts into account
   def isSubtype(subT: Type, superT: Type)(using mode: SubtypeCheckingMode, typeParamsCtx: TypeParamsContext): Boolean = (expandNullables(subT), expandNullables(superT)) match {
     case (subT, superT) if subT == superT => true
+    case (CapabilityType(_), _) => false
+    case (_, CapabilityType(_)) => false
     case (NothingType, _) => true
     case (_, UnionType(types)) if types.contains(AnyType) && types.contains(NullType) => true
     case (tv: TypeVariable, superT) =>

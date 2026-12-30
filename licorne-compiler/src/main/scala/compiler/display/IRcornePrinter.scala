@@ -260,8 +260,8 @@ final class IRcornePrinter(
           printScope(handler)
           pps.newLine()
           printVarData(variables){
-            case TryVarData(varIdOpt, reachingVals, joinedVal) =>
-              varIdOpt.map(_.toString + ": ").getOrElse("") ++ s"${maybeTyped(joinedVal, scope)} := phi{${args.map(maybeTyped(_, scope)).mkString(",")}}"
+            case twd@TryVarData(varIdOpt, reachingVals, reachingTypes, joinedVal) =>
+              varIdOpt.map(_.toString + ": ").getOrElse("") ++ s"${maybeTyped(joinedVal, scope)} := phi{ ${twd.getAdditionsHistory} }"
           }
         }
         pps.add("END TRY")
@@ -311,11 +311,11 @@ final class IRcornePrinter(
         pps.add(s"FIELD-RD ${maybeTyped(assigned, scope)} := $owner.$field")
       case HeapVarRead(assigned, heapVar) =>
         pps.add(s"HEAP-VAR-RD $assigned := *{$heapVar}")
-      case InvokeFunc(assigned, receiver, func, typeArgs, args) =>
+      case InvokeFunc(assigned, receiver, func, typeArgs, args, varsnap) =>
         pps.add(s"INVK-MTH ${maybeTyped(assigned, scope)} := $receiver.$func")
         printTypeArgsList(typeArgs)
         printArgsList(args)
-      case InvokeEffect(assigned, capability, args) =>
+      case InvokeEffect(assigned, capability, args, varsnap) =>
         pps.add(s"INVK-EFFECT ${maybeTyped(assigned, scope)} := $capability")
         printArgsList(args)
       case InvokeClosure(assigned, callee, _, args) =>

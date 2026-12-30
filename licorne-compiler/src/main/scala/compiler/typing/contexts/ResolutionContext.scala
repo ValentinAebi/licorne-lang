@@ -35,6 +35,10 @@ final case class ResolutionContext(program: Program)(using CompilationStep) {
       case Some(sig: S) => Some(sig)
       case _ => None
     }
+    
+  def resolveEffect(effectId: TypeIdentifier): Option[EffectSignature] = effects.get(effectId)
+  
+  def isEffect(tid: TypeIdentifier): Boolean = effects.contains(tid)
 
   def forceGetFunction(receiverId: TypeIdentifier, descr: FunctionDescriptor): FunctionSignature =
     resolveTypeSigAs[RuntimeTypeSignature](receiverId).get.functions.apply(descr)

@@ -22,7 +22,7 @@ import compiler.reporting.Errors.ErrorReporter
 import compiler.reporting.Position
 import compiler.stdlib.StdLib
 import compiler.stdlib.StdLib.{arrayLTypeId, sizeFunId, stringLTypeId, stringType}
-import compiler.typing.HandlerContext.{InHandler, NotInHandler}
+import compiler.typing.HandlerContext.*
 import compiler.typing.contexts.{ResolutionContext, *}
 import compiler.typing.contexts.ResolutionContext.{FieldResolResult, FuncResolResult}
 import compiler.typing.contexts.SubtypingContext.{DowncastTargetCheckResult, SubtypeCheckingMode}
@@ -77,7 +77,7 @@ final class Typer(
     closuresCollectorOpt, allowWriteToIR = false)
 
   def typeScopeInstructions(scope: Scope, branchInfo: BranchingInfo, scopeKind: ScopeKind = ScopeKind.NotAFunc)
-                           (using HandlerContext, TypeParamsContext): Unit = {
+                           (using TypingTryContext, HandlerContext, TypeParamsContext): Unit = {
     solver.onNewFrame {
       scope.resetHasExited()
       scope.forTraversal { instrIter =>
@@ -133,7 +133,7 @@ final class Typer(
   }
 
   def typeInstr(instr: RealInstr, currScope: Scope, branchInfo: BranchingInfo)
-               (using handlerCtx: HandlerContext, typeParamsCtx: TypeParamsContext): Unit = {
+               (using tryCtx: TypingTryContext, handlerCtx: HandlerContext, typeParamsCtx: TypeParamsContext): Unit = {
 
     def saveEquality(f1: Formula, f2: Formula, persist: Boolean = false): Unit = {
       if (f1.isPure && f2.isPure) {
@@ -325,8 +325,41 @@ final class Typer(
           currScope.markHasExited()
         }
 
-      case TryWithHandler(capability, body, effectId, typeArgs, args, handler, variables) =>
-        ???
+      case twh@TryWithHandler(capability, body, effectId, typeArgsRaw, args, handler, variables) =>
+        val instTypeArgs = typeArgsRaw.map(instantiateType(_, None, currScope, twh.getPosition))
+        irModif {
+          twh.typeArgs = instTypeArgs
+        }
+        body.saveType(capability, CapabilityType(NamedType(effectId, instTypeArgs, List.empty)))
+        val bodyTryCtx = InTryBody(variables)
+        typeScopeInstructions(body, branchInfo)(using bodyTryCtx)
+        if (!body.hasExited) {
+          val valsSnapshot = body.getLocalValuesContextUnsafe.valuesSnapshot(variables.flatMap(_.varIdOpt))
+          bodyTryCtx.sendSnapshot(valsSnapshot, body.getCurrentTypeOf)
+        }
+        val handlerHandlerCtx = resolutionCtx.resolveEffect(effectId) match {
+          case Some(EffectSignature(_, typeParams, params, resumeType, _, _, _)) =>
+            val typeSubst = typeParams.map(_.tid).zip(instTypeArgs).toMap
+            val valsSubst = mutable.Map.empty[IdValue, Formula]
+            for {
+              ((paramId, (paramTypeBeforeSubst, paramVal)), argVal) <- params.zip(args)
+            } {
+              val paramTypeAfterSubst = paramTypeBeforeSubst.substitute(typeSubst, valsSubst)
+              handler.saveType(argVal, paramTypeAfterSubst)
+              valsSubst(paramVal) = argVal
+            }
+            HandlerContext.InHandler(resumeType.substitute(typeSubst, valsSubst))
+          case None =>
+            er.reportError(s"effect not found: $effectId", twh.getPosition)
+            HandlerContext.NotInHandler
+        }
+        typeScopeInstructions(handler, branchInfo)(using tryCtx, handlerHandlerCtx)
+        for (tvd@TryVarData(varIdOpt, reachingVals, reachingTypes, joinedVal) <- variables) {
+          assert(!tvd.isTryResult || reachingTypes.isEmpty)
+          val typesToJoin = if tvd.isTryResult then reachingVals.map(currScope.getCurrentTypeOf) else reachingTypes
+          val joinedType = meetJoin.computeJoin(typesToJoin)
+          currScope.saveType(joinedVal, joinedType)
+        }
 
       case staticTypeAssert@StaticTypeAssert(value, rawType) =>
         val valueType = currScope.getCurrentTypeOf(value)
@@ -441,7 +474,10 @@ final class Typer(
           er.reportError(s"cannot compare primitive types using ${Operator.RefEquality}", instr.getPosition)
         }
 
-      case invk@InvokeFunc(assigned, receiver, func, typeArgsRaw, args) =>
+      case invk@InvokeFunc(assigned, receiver, func, typeArgsRaw, args, valuesSnapshot) =>
+        if ((receiver :: args).exists(currScope.getCurrentTypeOf(_).isInstanceOf[CapabilityType])) {
+          tryCtx.sendSnapshot(valuesSnapshot, currScope.getCurrentTypeOf)
+        }
         val instTypeArgs = typeArgsRaw.map(instantiateType(_, None, currScope, invk.getPosition))
         val (returnTypeRaw, instRecTypeArgs, instFunTypeArgs) = resolveFunSigAndCheckArgs(receiver, func, instTypeArgs, args, currScope, typeCandidatesStore.getCandidates(assigned), invk.getPosition)
         irModif {
@@ -460,8 +496,22 @@ final class Typer(
           makeDeductionsIfNothing(returnType, currScope)
         }
 
-      case invokeEffect@InvokeEffect(assigned, capability, args) =>
-        ???
+      case invokeEffect@InvokeEffect(assigned, capability, args, valuesSnapshot) =>
+        tryCtx.sendSnapshot(valuesSnapshot, currScope.getCurrentTypeOf)
+        currScope.getCurrentTypeOf(capability) match {
+          case CapabilityType(NamedType(tid, typeArgs, Nil)) if resolutionCtx.isEffect(tid) =>
+            val EffectSignature(effectName, typeParams, params, resumeTypeBeforeSubst, _, _, _) = resolutionCtx.resolveEffect(tid).get
+            val typeArgsSubst = typeParams.map(_.tid).zip(typeArgs).toMap
+            val paramsValsAndSubstTypes = params.values.map((tpe, idVal) => (Some(idVal), tpe.substitute(typeArgsSubst, Map.empty)))
+            val argsValsAndTypes = args.map(arg => Some(arg) -> currScope.getCurrentTypeOf(arg))
+            val valsSubst = checkArgumentsList(paramsValsAndSubstTypes, argsValsAndTypes, "effect invocation", currScope, invokeEffect.getPosition)
+            val resumeTypeAfterSubst = resumeTypeBeforeSubst.substitute(typeArgsSubst, valsSubst)
+            currScope.saveType(assigned, resumeTypeAfterSubst)
+            tryToResolveTypeVarsUsingCandidates(assigned, resumeTypeAfterSubst)
+            makeDeductionsIfNothing(resumeTypeAfterSubst, currScope)
+          case _ =>
+            er.reportError(s"illegal ${Keyword.Do} expression: invoked value is not a capability or is malformed", invokeEffect.getPosition)
+        }
 
       case invkClosure@InvokeClosure(assigned, callee, closureTypingTarget, args) =>
         val calleeType = currScope.getCurrentTypeOf(callee)
@@ -584,7 +634,7 @@ final class Typer(
               }
               val (irAssertion, resultVal) = convertFormulaToIR(assertion, currScope, proxyStore, hybridCast.getAstNodeOpt, ResolTargetsHandlingMode.Copy)(typeInstr(_, currScope, branchInfo))
               irAssertion.find {
-                case InvokeFunc(assigned, receiver, func, typeArgs, args) =>
+                case InvokeFunc(assigned, receiver, func, typeArgs, args, valuesSnapshot) =>
                   func.getFunSigOpt.exists(StdLib.isFunc(StdLib.indexedTypeId, sizeFunId, 0))
                 case _ => false
               } match {
@@ -842,7 +892,7 @@ final class Typer(
         case Phi(terms) =>
           meetJoin.computeJoin(terms.map(typeFormula(_, currScope, posOpt, suspendReporting)))
         case WrappedScope(resVal, wrappedScope) =>
-          typeScopeInstructions(wrappedScope, BranchingInfo.empty)(using NotInHandler)
+          typeScopeInstructions(wrappedScope, BranchingInfo.empty)(using NotInTryBody, NotInHandler)
           typeFormula(resVal, currScope, posOpt, suspendReporting)
       }
       rawType.withDependenciesTransformed(proxyStore.developNearest(_))
@@ -1005,6 +1055,18 @@ final class Typer(
       }
       val resultTypeInst = instantiateType(resultTypeRaw, ambientVarianceOpt.map(_ * Covariant), currScope, posOpt)
       ClosureType(paramTypesInst, resultTypeInst, enforcedPure)
+    case CapabilityType(effectTypeRaw) =>
+      val effectTypeInst = effectTypeRaw match {
+        case NamedType(effectId, typeArgs, args) =>
+          if (args.nonEmpty) {
+            er.reportError("capability type cannot take arguments", posOpt)
+          }
+          NamedType(effectId, typeArgs.map(instantiateType(_, None, currScope, posOpt)), List.empty)
+        case _ =>
+          er.reportError(s"malformed capability type: $effectTypeRaw is not a capability", posOpt)
+          effectTypeRaw
+      }
+      CapabilityType(effectTypeInst)
     case tv: TypeVariable => tv
     case UnionType(types) =>
       UnionType(for tpe <- types yield {
@@ -1324,15 +1386,15 @@ final class Typer(
       DataclassSignature(id, typeParamsInst, fieldsInst, functionsInst, directSupertypesInst, visibility, sigScope, declPosOpt)
     }
   }
-  
+
   def typeEffectSig(effectSig: EffectSignature): EffectSignature = solver.onNewFrame {
     val EffectSignature(id, typeParamsRaw, paramsRaw, resumeTypeRaw, visibility, sigScope, declPosOpt) = effectSig
-    
+
     checkTypeParamsAreDistinct(typeParamsRaw, declPosOpt)
     val (typeParamsInst, fullTypeParamsCtx) = processTypeParamsAccumulating(TypeParamsContext.empty, typeParamsRaw) {
       typeFunTypeParam(_, sigScope, declPosOpt)
     }
-    
+
     given TypeParamsContext = fullTypeParamsCtx
 
     val paramsInst = mutable.LinkedHashMap.empty[FunOrVarId, (Type, NamedIdValue)]
@@ -1342,6 +1404,9 @@ final class Typer(
       paramsInst.addOne(paramId -> (paramTypeInst, idVal))
     }
     val resumeTypeInst = instantiateType(resumeTypeRaw, None, sigScope, declPosOpt)
+    if (visibility != TypeVisibility.Public) {
+      er.reportError(s"effects must have ${TypeVisibility.Public} visibility", declPosOpt)
+    }
     checkingAllTypeVarsResolved {
       EffectSignature(id, typeParamsInst, SeqMap.from(paramsInst), resumeTypeInst, visibility, sigScope, declPosOpt)
     }
@@ -1846,7 +1911,7 @@ final class Typer(
         for ((paramVal, paramType) <- closureParams) {
           solver.takeType(paramVal, dealiasingCtx.dealiasType(paramType.withTypeVarsExpanded))
         }
-        closureTyper.typeScopeInstructions(closureBody, closureBranchingInfo, ScopeKind.ClosureBody(closureResultType))(using NotInHandler, closureTypeParamsCtx)
+        closureTyper.typeScopeInstructions(closureBody, closureBranchingInfo, ScopeKind.ClosureBody(closureResultType))(using NotInTryBody, NotInHandler, closureTypeParamsCtx)
       }
       val collectedImpurities = closureInfo.getImpurities
       val justDiscoveredPurity = !closureRequiresPurity && collectedImpurities.isEmpty
@@ -1879,44 +1944,48 @@ final class Typer(
     case ParamsOnly, ParamsAndArgs
   }
 
-  private def tryToResolveTypeVars(paramType: Type, argType: Type)(using tvResolMode: TypeVarsResolMode = TypeVarsResolMode.ParamsOnly, typeParamsCtx: TypeParamsContext): Unit = (dealiasingCtx.dealiasType(paramType).withTypeVarsExpanded, dealiasingCtx.dealiasType(argType).withTypeVarsExpanded) match {
-    case (paramType@NamedType(paramTypeName, paramTypeArgs, _), argType@NamedType(argTypeName, argTypeArgs, _)) =>
-      for {
-        paramTSig <- resolutionCtx.resolveTypeSigAs[RuntimeTypeSignature](paramTypeName)
-        argTSig <- resolutionCtx.resolveTypeSigAs[RuntimeTypeSignature](argTypeName)
-        argToParamSubst <- subtypingCtx.subToSuperSubst(argTypeName, paramTypeName)
-      } do {
-        val paramSubst = paramTSig.typeParams.map(_.tid).zip(paramTypeArgs).toMap
-        val argsSubst = argTSig.typeParams.map(_.tid).zip(argTypeArgs).toMap
-        val upcastArgsSubst = argToParamSubst.map {
-          case (tParamName, tArg@NamedType(tArgName, Nil, Nil)) =>
-            tParamName -> argsSubst.getOrElse(tParamName, tArg)
-          case (tParamName, tArg) => tParamName -> tArg
-        }
+  private def tryToResolveTypeVars(paramType: Type, argType: Type)
+                                  (using tvResolMode: TypeVarsResolMode = TypeVarsResolMode.ParamsOnly, typeParamsCtx: TypeParamsContext): Unit =
+    (dealiasingCtx.dealiasType(paramType).withTypeVarsExpanded, dealiasingCtx.dealiasType(argType).withTypeVarsExpanded) match {
+      case (paramType@NamedType(paramTypeName, paramTypeArgs, _), argType@NamedType(argTypeName, argTypeArgs, _)) =>
         for {
-          tParam <- paramSubst.keys ++ upcastArgsSubst.keys
-          paramInstantiation <- paramSubst.get(tParam)
-          argInstantiation <- argsSubst.get(tParam)
+          paramTSig <- resolutionCtx.resolveTypeSigAs[RuntimeTypeSignature](paramTypeName)
+          argTSig <- resolutionCtx.resolveTypeSigAs[RuntimeTypeSignature](argTypeName)
+          argToParamSubst <- subtypingCtx.subToSuperSubst(argTypeName, paramTypeName)
         } do {
-          tryToResolveTypeVars(paramInstantiation, argInstantiation)
+          val paramSubst = paramTSig.typeParams.map(_.tid).zip(paramTypeArgs).toMap
+          val argsSubst = argTSig.typeParams.map(_.tid).zip(argTypeArgs).toMap
+          val upcastArgsSubst = argToParamSubst.map {
+            case (tParamName, tArg@NamedType(tArgName, Nil, Nil)) =>
+              tParamName -> argsSubst.getOrElse(tParamName, tArg)
+            case (tParamName, tArg) => tParamName -> tArg
+          }
+          for {
+            tParam <- paramSubst.keys ++ upcastArgsSubst.keys
+            paramInstantiation <- paramSubst.get(tParam)
+            argInstantiation <- argsSubst.get(tParam)
+          } do {
+            tryToResolveTypeVars(paramInstantiation, argInstantiation)
+          }
         }
-      }
-    case (ClosureType(paramParams, paramRes, _), ClosureType(argParams, argRes, _)) =>
-      for ((tParam, tArg) <- paramParams.zip(argParams)) {
-        tryToResolveTypeVars(tParam, tArg)
-      }
-      tryToResolveTypeVars(paramRes, argRes)
-    case (tv: TypeVariable, argType) if !tv.isResolved =>
-      tv.resolve(typeSimplifier.simplifyType(argType))
-    case (tv: TypeVariable, argType) if tv.isResolved && subtypingCtx.isSubtype(tv.substitutedIfResolved, argType)(using CheckOnly) =>
-      tv.remapIfNotLocked(argType)
-    case (paramType, tv: TypeVariable) if tvResolMode == TypeVarsResolMode.ParamsAndArgs && !tv.isResolved =>
-      tv.resolve(typeSimplifier.simplifyType(paramType))
-    case _ => ()
-  }
+      case (ClosureType(paramParams, paramRes, _), ClosureType(argParams, argRes, _)) =>
+        for ((tParam, tArg) <- paramParams.zip(argParams)) {
+          tryToResolveTypeVars(tParam, tArg)
+        }
+        tryToResolveTypeVars(paramRes, argRes)
+      case (CapabilityType(paramEffectType), CapabilityType(argEffectType)) =>
+        tryToResolveTypeVars(paramEffectType, argEffectType)
+      case (tv: TypeVariable, argType) if !tv.isResolved =>
+        tv.resolve(typeSimplifier.simplifyType(argType))
+      case (tv: TypeVariable, argType) if tv.isResolved && subtypingCtx.isSubtype(tv.substitutedIfResolved, argType)(using CheckOnly) =>
+        tv.remapIfNotLocked(argType)
+      case (paramType, tv: TypeVariable) if tvResolMode == TypeVarsResolMode.ParamsAndArgs && !tv.isResolved =>
+        tv.resolve(typeSimplifier.simplifyType(paramType))
+      case _ => ()
+    }
 
   private def preResolvePureFunCalls(instr: Instr, currScope: Scope)(using TypeParamsContext): Unit = instr.traversePreOrder {
-    case invokeFunc@InvokeFunc(assigned, receiver, func, typeArgs, args) =>
+    case invokeFunc@InvokeFunc(assigned, receiver, func, typeArgs, args, valuesSnapshot) =>
       dealiasingCtx.dealiasType(currScope.getCurrentTypeOf(proxyStore.developDeep(receiver)).withTypeVarsExpanded).baseTypeAssumingNoAlias match {
         case NamedType(tid, _, _) =>
           val argTypes = args.map(arg => currScope.getCurrentTypeOf(proxyStore.developDeep(arg)))

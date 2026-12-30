@@ -764,7 +764,7 @@ final class Backend(
         ensureAssignable(field.getFieldUnsafe.tpe, dealiasedTypeOf(rhs, currScope), cb)
         cb.putfield(ownerDesc, field.fieldId.stringId, tConv.descriptorFor(field.getReceiverSigUnsafe.fields.apply(field.fieldId).tpe))
 
-      case InvokeFunc(assigned, receiver, func, typeArgs, args) if StdLibFunctions.staticRedirectFor(func.getFunSigUnsafe).isDefined =>
+      case InvokeFunc(assigned, receiver, func, typeArgs, args, valuesSnapshot) if StdLibFunctions.staticRedirectFor(func.getFunSigUnsafe).isDefined =>
         val funSig = func.getFunSigUnsafe
         val (definingClassDesc, funName, funDesc) = StdLibFunctions.staticRedirectFor(funSig).get
         generateArgsList(args, funSig, Map.empty, cb, currScope)
@@ -773,7 +773,7 @@ final class Backend(
         genValueStore(assigned, currScope, cb)
 
       // array instantiation
-      case instantiate@IRcorne.InvokeFunc(assigned, receiver, func, typeArgs, List(sizeVal, initClosureVal)) if isFunc(arrayTypeId.asCompanionId, FunctionDescriptor(ConstructorFunId, 2))(func.getFunSigUnsafe) =>
+      case instantiate@IRcorne.InvokeFunc(assigned, receiver, func, typeArgs, List(sizeVal, initClosureVal), valuesSnapshot) if isFunc(arrayTypeId.asCompanionId, FunctionDescriptor(ConstructorFunId, 2))(func.getFunSigUnsafe) =>
         val tConv = NonBoxingTypesConverter.fromAmbientDealiasingCtx
         val NamedType(StdLib.arrayTypeId, List(elemType), Nil) = getRuntimeType(func.getInstantiatedReturnTypeUnsafe): @unchecked
         val elemDesc = tConv.descriptorFor(elemType)
@@ -810,7 +810,7 @@ final class Backend(
         cb.labelBinding(loopExitLabel)
         cb.nop()
 
-      case IRcorne.InvokeFunc(assigned, receiver, func, typeArgs, args) if isFunc(arrayTypeId, getFunId, 1)(func.getFunSigUnsafe) =>
+      case IRcorne.InvokeFunc(assigned, receiver, func, typeArgs, args, valuesSnapshot) if isFunc(arrayTypeId, getFunId, 1)(func.getFunSigUnsafe) =>
         genValueLoad(receiver, currScope, cb)
         genValueLoad(args.head, currScope, cb)
         cb.aaload()
@@ -824,7 +824,7 @@ final class Backend(
         }
         genValueStore(assigned, currScope, cb)
 
-      case IRcorne.InvokeFunc(assigned, receiver, func, typeArgs, args) if isFunc(arrayTypeId, arraySetFunId, 2)(func.getFunSigUnsafe) =>
+      case IRcorne.InvokeFunc(assigned, receiver, func, typeArgs, args, valuesSnapshot) if isFunc(arrayTypeId, arraySetFunId, 2)(func.getFunSigUnsafe) =>
         genValueLoad(receiver, currScope, cb)
         genValueLoad(args.head, currScope, cb)
         genValueLoad(args(1), currScope, cb)
@@ -835,12 +835,12 @@ final class Backend(
         }
         cb.aastore()
 
-      case IRcorne.InvokeFunc(assigned, receiver, func, typeArgs, args) if isFunc(arrayTypeId, arraySizeFunId, 0)(func.getFunSigUnsafe) =>
+      case IRcorne.InvokeFunc(assigned, receiver, func, typeArgs, args, valuesSnapshot) if isFunc(arrayTypeId, arraySizeFunId, 0)(func.getFunSigUnsafe) =>
         genValueLoad(receiver, currScope, cb)
         cb.arraylength()
         genValueStore(assigned, currScope, cb)
 
-      case IRcorne.InvokeFunc(assigned, receiver, func, typeArgs, args) =>
+      case IRcorne.InvokeFunc(assigned, receiver, func, typeArgs, args, valuesSnapshot) =>
         val tConv = NonBoxingTypesConverter.fromAmbientDealiasingCtx
         val funSig = func.getFunSigUnsafe
         val isStaticStringFunc = StdLib.hasReceiver(stringTypeId)(funSig) && StdLibFunctions.stringFuncRedirectFor(funSig).isEmpty
@@ -870,7 +870,7 @@ final class Backend(
         ensureAssignable(dealiasedTypeOf(assigned, currScope), funSig.retType, cb)
         genValueStore(assigned, currScope, cb)
 
-      case IRcorne.InvokeEffect(assigned, capability, args) =>
+      case IRcorne.InvokeEffect(assigned, capability, args, varsnap) =>
         ???
 
       case IRcorne.InvokeClosure(assigned, callee, closureTypingTarget, args) =>

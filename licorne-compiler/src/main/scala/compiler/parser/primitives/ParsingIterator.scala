@@ -66,7 +66,7 @@ final class ParsingIterator private(initTokensList: List[PositionedToken]) {
     private def isPossibleStatementStart: Boolean = tok match {
       case FirstUppercaseIdentifierToken(_) => true
       case FirstLowercaseIdentifierToken(_) => true
-      case KeywordToken(It | This | Null | Return | Resume | Panic | If | While | For | Val | Var) => true
+      case KeywordToken(It | This | Null | Return | Resume | Panic | If | While | For | Try | Val | Var) => true
       case KeywordToken(_) => false
       case OperatorToken(OpeningParenthesis | OpeningBrace | ExclamationMark | Minus) => true
       case OperatorToken(_) => false

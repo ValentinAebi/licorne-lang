@@ -103,8 +103,7 @@ final class TypeCandidatesInferrer(
       }
       traverseScope(thenBr, currEnvir)
       traverseScope(elseBr, currEnvir)
-    case TryWithHandler(capability, body, effectId, typeArgs, args, handler, variables) =>
-      ???
+    case TryWithHandler(capability, body, effectId, typeArgs, args, handler, variables) => // FIXME implement
     case StaticTypeAssert(value, tpe) =>
       typeCandidatesStore.offerCandidate(value, tpe)
     case AssignVal(assigned, src) =>
@@ -140,7 +139,7 @@ final class TypeCandidatesInferrer(
     case RefEqual(assigned, lhs, rhs) => ()
     case Leq(assigned, lhs, rhs) => setIntAndDoubleAsCandidates(lhs, rhs)
     case Lt(assigned, lhs, rhs) => setIntAndDoubleAsCandidates(lhs, rhs)
-    case invkFunc@InvokeFunc(assigned, receiver, func, typeArgs, args) =>
+    case invkFunc@InvokeFunc(assigned, receiver, func, typeArgs, args, valuesSnapshot) =>
       for {
         (receiverTypeId, owTypesSubst, owValsSubst) <- resolveReceiver(receiver, currEnvir).orElse {
           lt.findPossibleTypesFor(receiver)
@@ -168,8 +167,7 @@ final class TypeCandidatesInferrer(
           valsSubst.put(paramVal, argVal)
         }
       }
-    case InvokeEffect(assigned, capability, args) =>
-      ???
+    case InvokeEffect(assigned, capability, args, valuesSnapshot) => // FIXME implement
     case InvokeClosure(assigned, callee, closureTypingTarget, args) => ()
     case mkClosure@MkClosure(assigned, params, body, uniqueRetOpt, _, closureTypeName) =>
 
@@ -214,8 +212,7 @@ final class TypeCandidatesInferrer(
     case HeapVarWrite(heapVar, newValue) => ()
     case Return(retVal) =>
       typeCandidatesStore.offerCandidate(retVal, currEnvir.expectedResultType)
-    case Resume(resumeVal) =>
-      ???
+    case Resume(resumeVal) => // FIXME implement
     case Panic(msg) => ()
     case Cast(inValue, target) => ()
     case HybridCast(inValue) => ()
@@ -249,7 +246,7 @@ final class TypeCandidatesInferrer(
     }
     substB.result()
   }
-  
+
   private def setIntAndDoubleAsCandidates(idValues: IdValue*)(using TypeParamsContext, ResolutionContext, SubtypingContext): Unit = for (idVal <- idValues) {
     typeCandidatesStore.offerCandidate(idVal, IntType)
     typeCandidatesStore.offerCandidate(idVal, DoubleType)

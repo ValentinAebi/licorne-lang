@@ -37,6 +37,7 @@ final class TypeSimplifier(subtypingCtx: SubtypingContext, solver: Solver, deali
       // FIXME might be unsound if typeArgs are not covariant (as simplifyType can widen the types)
       NamedType(typeName, typeArgs.map(simplifyType), args.map(simplifyFormula))
     case ClosureType(params, result, enforcedPure) => ClosureType(params.map(simplifyType), simplifyType(result), enforcedPure)
+    case CapabilityType(effectType) => CapabilityType(simplifyType(effectType))
     case variable: TypeVariable => variable
     case st if dealiasingCtx.dealiasType(st).baseTypeAssumingNoAlias == DoubleType => DoubleType
 
