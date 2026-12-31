@@ -144,7 +144,7 @@ final class TypeCandidatesInferrer(
         (receiverTypeId, owTypesSubst, owValsSubst) <- resolveReceiver(receiver, currEnvir).orElse {
           lt.findPossibleTypesFor(receiver)
             .flatMap(tSig => tSig.functions.toList.map((_, funSig) => (tSig, funSig)))
-            .find((tSig, funSig) => funSig.functionName == func.funId)
+            .find((tSig, funSig) => funSig.functionName == func.funId && funSig.paramsWithoutThis.size == args.size)
             .map { (tSig, funSig) =>
               val typesSubst = tSig.typeParams.map { tp =>
                 tp.tid -> tmpTypeVarsCtx.newTypeVariable(tp.tid, tp.upperBoundOpt, tp.lowerBoundOpt, typeParamsCtx, invkFunc.getPosition)
