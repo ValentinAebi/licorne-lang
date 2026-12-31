@@ -101,12 +101,7 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
   private lazy val funOrVarId = lowName map (NormalFunOrVarId(_))
 
   private lazy val typeIdentifier = withDescription("a type identifier") {
-    highName OR (sharp ::: dot ::: repeatWithSepNonZero(lowName, dot) ::: dot ::: highName) map {
-      case prefixes ^: actualId =>
-        TypeIdentifier(prefixes, actualId)
-      case actualId: String =>
-        TypeIdentifier(Nil, actualId)
-    }
+    highName map (TypeIdentifier(Nil, _))
   }
 
   private lazy val source: FinalTreeParser[Source] = {
@@ -406,7 +401,7 @@ final class Parser(er: ErrorReporter, statsCollectorOpt: Option[StatsCollector])
 
   private lazy val capabilityTypeTree: P[CapabilityTypeTree] = withDescription("a capability type") {
     recursive {
-      kw(Cap).ignored ::: typeIdentifier ::: typeArgsListOpt map {
+      sharp ::: typeIdentifier ::: typeArgsListOpt map {
         case effectId ^: typeArgsOpt => CapabilityTypeTree(effectId, typeArgsOpt.getOrElse(List.empty))
       }
     }

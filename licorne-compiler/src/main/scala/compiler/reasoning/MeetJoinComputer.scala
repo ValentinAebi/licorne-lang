@@ -86,6 +86,10 @@ final class MeetJoinComputer(
       }
     })
 
+    if (expandedTypes.exists(resolutionCtx.mayBeEffectOrCap)) {
+      return UnionType(expandedTypes)
+    }
+
     var nullableFlag = false
 
     val nonNullType = boundary {

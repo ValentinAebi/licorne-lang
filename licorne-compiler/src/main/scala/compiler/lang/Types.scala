@@ -371,7 +371,7 @@ object Types {
 
     override def children: List[Type] = List(effectType)
 
-    override def toString: String = s"${Keyword.Cap} $effectType"
+    override def toString: String = s"#$effectType"
   }
 
   private val typeVarUidGen = new AtomicLong(-1)

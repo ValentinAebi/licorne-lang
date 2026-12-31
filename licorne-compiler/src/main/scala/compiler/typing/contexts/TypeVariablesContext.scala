@@ -23,7 +23,7 @@ final class TypeVariablesContext {
     for (tv <- allTypeVariables) {
       tv.actualTypeIfResolved match {
         case Some(tpe) =>
-          typer.checkTypeIsInBounds(tpe, tv.upperBoundOpt, tv.lowerBoundOpt, tv.instantiationPosOpt, tv.id)(using tv.typeParamsCtx)
+          typer.checkTypeVarResolution(tpe, tv.upperBoundOpt, tv.lowerBoundOpt, tv.instantiationPosOpt, tv.id)(using tv.typeParamsCtx)
         case None =>
           er.reportError(s"type variable $tv could not be resolved", tv.instantiationPosOpt)
       }

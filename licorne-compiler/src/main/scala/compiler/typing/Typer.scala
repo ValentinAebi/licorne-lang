@@ -357,6 +357,15 @@ final class Typer(
         for (tvd@TryVarData(varIdOpt, reachingVals, reachingTypes, joinedVal) <- variables) {
           assert(!tvd.isTryResult || reachingTypes.isEmpty)
           val typesToJoin = if tvd.isTryResult then reachingVals.map(currScope.getCurrentTypeOf) else reachingTypes
+          for (tpe <- typesToJoin) {
+            if (resolutionCtx.mayBeEffectOrCap(tpe)) {
+              val varDescr = varIdOpt match {
+                case Some(varId) => s"variable $varId"
+                case None => "try result value"
+              }
+              er.reportError(s"$varDescr might escape a capability outside try scope", twh.getPosition)
+            }
+          }
           val joinedType = meetJoin.computeJoin(typesToJoin)
           currScope.saveType(joinedVal, joinedType)
         }
@@ -547,6 +556,9 @@ final class Typer(
       case heapVarWr@HeapVarWrite(heapVar, newValue) =>
         if (!heapVarsTypeStore.contains(heapVar)) {
           heapVar.getAnnotTypeOpt.foreach { annot =>
+            if (resolutionCtx.mayBeEffectOrCap(annot)) {
+              er.reportError(s"captured variable $heapVar cannot have capability type $annot", heapVarWr.getPosition)
+            }
             heapVarsTypeStore.saveType(heapVar, annot)
           }
         }
@@ -555,7 +567,11 @@ final class Typer(
           case Some(expType) =>
             subtypingCtx.enforceIsSubtypeExpAct(newValue, newValType, expType, "heap-allocated variable assignment", currScope, heapVarWr.getPosition)
           case None =>
-            heapVarsTypeStore.saveType(heapVar, discardPredicateIfOnlyEqualities(newValType))
+            val heapVarType = discardPredicateIfOnlyEqualities(newValType)
+            if (resolutionCtx.mayBeEffectOrCap(heapVarType)) {
+              er.reportError(s"type of captured variable $heapVar has been resolved to $heapVarType", heapVarWr.getPosition)
+            }
+            heapVarsTypeStore.saveType(heapVar, heapVarType)
         }
         reportImpurity(s"illegal write access to impure closure-captured variable $heapVar in a pure method or closure", heapVarWr.getPosition)
 
@@ -1061,6 +1077,9 @@ final class Typer(
           if (args.nonEmpty) {
             er.reportError("capability type cannot take arguments", posOpt)
           }
+          if (!resolutionCtx.isEffect(effectId)) {
+            er.reportError(s"$effectId is not a capability", posOpt)
+          }
           NamedType(effectId, typeArgs.map(instantiateType(_, None, currScope, posOpt)), List.empty)
         case _ =>
           er.reportError(s"malformed capability type: $effectTypeRaw is not a capability", posOpt)
@@ -1137,6 +1156,9 @@ final class Typer(
   private def instantiateNamedType(namedType: NamedType, ambientVarianceOpt: Option[Variance], currScope: Scope, posOpt: Option[Position], subTIfInSuperTPos: Option[TypeIdentifier])
                                   (using typeParamsCtx: TypeParamsContext): NamedType = {
     val NamedType(typeName, typeArgs, args) = namedType
+    if (resolutionCtx.isEffect(typeName)) {
+      er.reportError(s"$typeName is an effect type, it can only be used as a capability (#$typeName)", posOpt)
+    }
     typeParamsCtx.resolve(typeName) match {
       case Some(tpInfo) =>
         subTIfInSuperTPos.foreach { subT =>
@@ -1199,6 +1221,7 @@ final class Typer(
     val convertedField = field match {
       case ReassignableField(id, typeRaw, value, defaultInitializerOpt) =>
         val typeInst = instantiateType(typeRaw, Some(Invariant), sigScope, posOpt)
+        forbidCapabilityTypeInField(id, typeInst, posOpt)
         sigScope.saveType(value, typeInst)
         ReassignableField(id, typeInst, value, defaultInitializerOpt)
       case field: StableField => typeStableField(field, owner, typeParamsCtx, posOpt, isEncapsulatedField)
@@ -1212,8 +1235,15 @@ final class Typer(
     val sigScope = owner.sigScope
     val StableField(id, typeRaw, value, isPublishedAsMethod, defaultInitializerOpt) = field
     val typeInst = instantiateType(typeRaw, Some(Covariant), sigScope, posOpt)
+    forbidCapabilityTypeInField(id, typeInst, posOpt)
     sigScope.saveType(value, typeInst)
     StableField(id, typeInst, value, isPublishedAsMethod, defaultInitializerOpt)
+  }
+
+  private def forbidCapabilityTypeInField(fieldId: FunOrVarId, fieldType: Type, posOpt: Option[Position]): Unit = {
+    if (resolutionCtx.mayBeEffectOrCap(fieldType)) {
+      er.reportError(s"field $fieldId has a capability type, which is forbidden", posOpt)
+    }
   }
 
   def typeTypeTypeParam(typeTypeParamInfo: TypeTypeParamInfo, currScope: Scope, posOpt: Option[Position])
@@ -1764,7 +1794,7 @@ final class Typer(
       ctxDescrForReportingOpt.foreach { ctxDescr =>
         val ub = tParam.upperBoundOpt.map(_.substitute(boundsTypesSubst, boundsValsSust))
         val lb = tParam.lowerBoundOpt.map(_.substitute(boundsTypesSubst, boundsValsSust))
-        checkTypeIsInBounds(tArgInst, ub, lb, posOpt, tParam.tid)
+        checkTypeVarResolution(tArgInst, ub, lb, posOpt, tParam.tid)
       }
       boundsTypesSubst.put(tParam.tid, tArgInst)
       instTypesB.addOne(tArgInst)
@@ -1786,7 +1816,10 @@ final class Typer(
     (boundsTypesSubst.toMap, instTypesB.result())
   }
 
-  def checkTypeIsInBounds(tpe: Type, upperBoundOpt: Option[Type], lowerBoundOpt: Option[Type], posOpt: Option[Position], typeVarId: Identifier)(using TypeParamsContext): Unit = {
+  def checkTypeVarResolution(tpe: Type, upperBoundOpt: Option[Type], lowerBoundOpt: Option[Type], posOpt: Option[Position], typeVarId: Identifier)(using TypeParamsContext): Unit = {
+    if (resolutionCtx.mayBeEffectOrCap(tpe)) {
+      er.reportError(s"type variable $typeVarId has been resolved to effect type $tpe, which is forbidden", posOpt)
+    }
     upperBoundOpt.foreach { upperBound =>
       subtypingCtx.enforceIsSubtype(tpe, upperBound, s"type variable $typeVarId has been resolved to type $tpe, which violates its upper bound $upperBound", posOpt)
     }

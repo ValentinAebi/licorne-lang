@@ -2,7 +2,6 @@ package compiler.lang
 
 enum Keyword(val str: String) {
   case As extends Keyword("as")
-  case Cap extends Keyword("cap")
   case Class extends Keyword("class")
   case Companion extends Keyword("companion")
   case Constructor extends Keyword("constructor")   // do not remove, useful to prevent users from using it as an identifier
