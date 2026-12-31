@@ -65,7 +65,7 @@ final class TypeCandidatesInferrer(
           val meetJoinComputer = MeetJoinComputer(dealiasingCtx, resolCtx, subtypingCtx, solver, proxyStore, globalValsCtx)
           val typeParamsCtx = TypeParamsContext(resolCtx.resolveTypeSig(ownerId).toList.flatMap(_.typeParams) ++ funSig.typeParams)
           val lightweightTyper = LightweightTyper(typer, dealiasingCtx, meetJoinComputer, resolCtx, funSig.sigScope, typeParamsCtx)
-          traverseScope(body, funSig)(using typeParamsCtx, resolCtx, program.globalValuesContext, subtypingCtx, dealiasingCtx, tmpTypeVarsCtx, lightweightTyper)
+          traverseScope(body, funSig)(using HandlerContext.NotInHandler, typeParamsCtx, resolCtx, program.globalValuesContext, subtypingCtx, dealiasingCtx, tmpTypeVarsCtx, lightweightTyper)
         }
       }
     }
@@ -74,14 +74,14 @@ final class TypeCandidatesInferrer(
   }
 
   private def traverseScope(scope: Scope, currEnvir: ExecutionEnvironment)
-                           (using TypeParamsContext, ResolutionContext, GlobalValuesContext, SubtypingContext, DealiasingContext, TypeVariablesContext, LightweightTyper): Unit = {
+                           (using HandlerContext, TypeParamsContext, ResolutionContext, GlobalValuesContext, SubtypingContext, DealiasingContext, TypeVariablesContext, LightweightTyper): Unit = {
     for (instr <- scope.instructions.reverse) {
       traverseInstr(instr, currEnvir)
     }
   }
 
   private def traverseInstr(instr: Instr, currEnvir: ExecutionEnvironment)
-                           (using typeParamsCtx: TypeParamsContext, resolutionCtx: ResolutionContext, globalValsCtx: GlobalValuesContext,
+                           (using handlerCtx: HandlerContext, typeParamsCtx: TypeParamsContext, resolutionCtx: ResolutionContext, globalValsCtx: GlobalValuesContext,
                             subtypingCtx: SubtypingContext, dealiasingCtx: DealiasingContext, tmpTypeVarsCtx: TypeVariablesContext, lt: LightweightTyper): Unit = instr match {
     case Loop(cond, condVal, body, variables) =>
       for {
@@ -103,7 +103,7 @@ final class TypeCandidatesInferrer(
       }
       traverseScope(thenBr, currEnvir)
       traverseScope(elseBr, currEnvir)
-    case TryWithHandler(capability, body, effectId, typeArgs, args, handler, variables) => // FIXME implement
+    case TryWithHandler(capability, body, effectId, typeArgs, args, handler, variables) => ()
     case StaticTypeAssert(value, tpe) =>
       typeCandidatesStore.offerCandidate(value, tpe)
     case AssignVal(assigned, src) =>
@@ -167,7 +167,8 @@ final class TypeCandidatesInferrer(
           valsSubst.put(paramVal, argVal)
         }
       }
-    case InvokeEffect(assigned, capability, args, valuesSnapshot) => // FIXME implement
+    case InvokeEffect(assigned, capability, args, valuesSnapshot) =>
+      // TODO try to resolve and backpropagate affact argument types
     case InvokeClosure(assigned, callee, closureTypingTarget, args) => ()
     case mkClosure@MkClosure(assigned, params, body, uniqueRetOpt, _, closureTypeName) =>
 
@@ -212,7 +213,12 @@ final class TypeCandidatesInferrer(
     case HeapVarWrite(heapVar, newValue) => ()
     case Return(retVal) =>
       typeCandidatesStore.offerCandidate(retVal, currEnvir.expectedResultType)
-    case Resume(resumeVal) => // FIXME implement
+    case Resume(resumeVal) =>
+      handlerCtx match {
+        case HandlerContext.InHandler(expectedResumeType) =>
+          typeCandidatesStore.offerCandidate(resumeVal, expectedResumeType)
+        case HandlerContext.NotInHandler => ()
+      }
     case Panic(msg) => ()
     case Cast(inValue, target) => ()
     case HybridCast(inValue) => ()
