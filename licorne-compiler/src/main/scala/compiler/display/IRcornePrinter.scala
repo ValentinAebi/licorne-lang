@@ -259,6 +259,12 @@ final class IRcornePrinter(
           pps.newLine().add(s"handler<$handlerName> (result: $handlerRes): ")
           printScope(handler)
           pps.newLine()
+          if (body.hasExited) {
+            pps.add("body never reaches the end").newLine()
+          }
+          if (handler.hasExited) {
+            pps.add("handler always resumes").newLine()
+          }
           printVarData(variables){
             case twd@TryVarData(varId, reaching, joinedVal) =>
               s"$varId: ${maybeTyped(joinedVal, scope)} := phi{ ${twd.getAdditionsHistory} }"

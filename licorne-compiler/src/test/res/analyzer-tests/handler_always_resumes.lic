@@ -1,0 +1,27 @@
+
+effect MyEffect(value: Int) -> Int
+
+object Main {
+
+    fun main(args: Array[String]) {
+        var t = 0
+        try |c| {
+            t = foo(c)
+            if (t > 0) {
+                do c(t)
+            }
+            t = -1
+        } with MyEffect(res) {
+            println("Handler: res = " ++ str(res))
+            resume res + 1
+        }
+        // the handler always resumes: t can only be -1
+        t : Nothing     //> E : type ascription: expected Nothing, found t : [-1..-1]
+    }
+
+    private fun foo(c: #MyEffect): Int {
+        val a = do c(42)
+        return 2*a
+    }
+
+}

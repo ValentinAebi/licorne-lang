@@ -358,16 +358,19 @@ final class Typer(
           er.reportError(errorMsg, handler.getPosition)
         }
         typeScopeInstructions(handler, branchInfo)(using tryCtx, handlerHandlerCtx)
-        for (tvd@TryVarData(varId, reaching, joinedVal) <- variables) {
+        for (tvd@TryVarData(varId, reachingUnfiltered, joinedVal) <- variables) {
           val tConv = NonBoxingTypesConverter.fromAmbientDealiasingCtx
           val possibleJvmSlotSizes =
-            reaching.map { (rv, _) =>
+            reachingUnfiltered.map { (rv, _) =>
               tConv.kindFor(RuntimeTypes.dealiasedTypeOf(rv, currScope)).slotSize()
             }.filter(_ > 0).toSet
+          // TODO maybe we can avoid checking this when the handler always resumes?
           if (possibleJvmSlotSizes.size > 1) {
             er.reportError(s"implementation restriction: variable $varId might reach the end of the try block with incompatible values on the JVM, please refactor the code", twh.getPosition)
           }
-          val typesToJoin = reaching.map(_._2)
+          // the value at the end of the body is the one added last to reaching, so it is the head
+          val reachingFiltered = if handler.hasExited then reachingUnfiltered.take(1) else reachingUnfiltered
+          val typesToJoin = reachingFiltered.map(_._2)
           for (tpe <- typesToJoin) {
             if (resolutionCtx.isCapabilityHoldingType(tpe)) {
               er.reportError(s"variable $varId might escape a capability outside try scope", twh.getPosition)

@@ -1,0 +1,32 @@
+
+effect MyEffect(value: Int) -> Int
+
+object Main {
+
+    fun main(args: Array[String]) {
+        var t = 0
+        try |c| {
+            t = foo(c)
+            if (t > 0) {
+                do c(t)
+            }
+            t = -1
+        } with MyEffect(res) {
+            if (nondet() % 2 == 0) {
+                resume res + 1
+            }
+        }
+        // the handler might not resume: any statement accessing the effect might terminate the try block
+        t : Nothing     //> E : type ascription: expected Nothing, found t : [-1..]
+    }
+
+    private fun foo(c: #MyEffect): Int {
+        val a = do c(42)
+        return 2*a
+    }
+
+    private fun nondet(): Int {
+        panic "not implemented"
+    }
+
+}
