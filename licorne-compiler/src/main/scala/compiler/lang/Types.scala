@@ -352,7 +352,7 @@ object Types {
     override def children: List[Type] = List(nullatedType)
 
     override def toString: String = nullatedType match {
-      case nullatedType: (RefinedType | UnionType | IntersectionType | TernaryType) => s"($nullatedType)?"
+      case nullatedType: (ClosureType | RefinedType | UnionType | IntersectionType | TernaryType) => s"($nullatedType)?"
       case nullatedType => s"$nullatedType?"
     }
   }
