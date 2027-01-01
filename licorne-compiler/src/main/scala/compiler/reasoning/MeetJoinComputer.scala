@@ -86,7 +86,7 @@ final class MeetJoinComputer(
       }
     })
 
-    if (expandedTypes.exists(resolutionCtx.mayBeEffectOrCap)) {
+    if (expandedTypes.exists(resolutionCtx.isCapabilityHoldingType)) {
       return UnionType(expandedTypes)
     }
 

@@ -325,7 +325,8 @@ final class Typer(
           currScope.markHasExited()
         }
 
-      case twh@TryWithHandler(assigned, capability, body, effectId, typeArgsRaw, args, handler, bodyRes, handlerRes, variables, handlerName) =>
+      case twh@TryWithHandler(assigned, capability, body, effectId, typeArgsRaw, handlerParams, handler, bodyRes, handlerRes, variables, handlerName) =>
+        reportImpurity("try blocks are not allowed in pure methods or closures", twh.getPosition)
         val instTypeArgs = typeArgsRaw.map(instantiateType(_, None, currScope, twh.getPosition))
         irModif {
           twh.typeArgs = instTypeArgs
@@ -338,20 +339,23 @@ final class Typer(
           bodyTryCtx.sendSnapshot(valsSnapshot, body.getCurrentTypeOf)
         }
         val handlerHandlerCtx = resolutionCtx.resolveEffect(effectId) match {
-          case Some(EffectSignature(_, typeParams, params, resumeType, _, _, _)) =>
-            val typeSubst = typeParams.map(_.tid).zip(instTypeArgs).toMap
+          case Some(EffectSignature(_, effectTypeParams, effectParams, effectResumeType, _, _, _)) =>
+            val typeSubst = effectTypeParams.map(_.tid).zip(instTypeArgs).toMap
             val valsSubst = mutable.Map.empty[IdValue, Formula]
             for {
-              ((paramId, (paramTypeBeforeSubst, paramVal)), argVal) <- params.zip(args)
+              ((paramId, (paramTypeBeforeSubst, paramVal)), handlerParam) <- effectParams.zip(handlerParams)
             } {
               val paramTypeAfterSubst = paramTypeBeforeSubst.substitute(typeSubst, valsSubst)
-              handler.saveType(argVal, paramTypeAfterSubst)
-              valsSubst(paramVal) = argVal
+              handler.saveType(handlerParam, paramTypeAfterSubst)
+              valsSubst(paramVal) = handlerParam
             }
-            HandlerContext.InHandler(resumeType.substitute(typeSubst, valsSubst))
+            HandlerContext.InHandler(effectResumeType.substitute(typeSubst, valsSubst))
           case None =>
             er.reportError(s"effect not found: $effectId", twh.getPosition)
             HandlerContext.NotInHandler
+        }
+        for (errorMsg <- errorMessagesForCapturedImpurities(handler, handlerParams.toSet, "effect handler")){
+          er.reportError(errorMsg, handler.getPosition)
         }
         typeScopeInstructions(handler, branchInfo)(using tryCtx, handlerHandlerCtx)
         for (tvd@TryVarData(varId, reaching, joinedVal) <- variables) {
@@ -365,7 +369,7 @@ final class Typer(
           }
           val typesToJoin = reaching.map(_._2)
           for (tpe <- typesToJoin) {
-            if (resolutionCtx.mayBeEffectOrCap(tpe)) {
+            if (resolutionCtx.isCapabilityHoldingType(tpe)) {
               er.reportError(s"variable $varId might escape a capability outside try scope", twh.getPosition)
             }
           }
@@ -373,7 +377,7 @@ final class Typer(
           currScope.saveType(joinedVal, joinedType)
         }
         val bodyResType = body.getCurrentTypeOf(bodyRes)
-        if (resolutionCtx.mayBeEffectOrCap(bodyResType)) {
+        if (resolutionCtx.isCapabilityHoldingType(bodyResType)) {
           er.reportError("try result value might leak a capability outside try scope", twh.getPosition)
         }
         val tryType = meetJoin.computeJoin(bodyResType, handler.getCurrentTypeOf(handlerRes))
@@ -515,6 +519,7 @@ final class Typer(
         }
 
       case invokeEffect@InvokeEffect(assigned, capability, args, valuesSnapshot) =>
+        reportImpurity("effect invocations are not allowed in pure methods or closures", invokeEffect.getPosition)
         tryCtx.sendSnapshot(valuesSnapshot, currScope.getCurrentTypeOf)
         currScope.getCurrentTypeOf(capability) match {
           case CapabilityType(NamedType(tid, typeArgs, Nil)) if resolutionCtx.isEffect(tid) =>
@@ -565,7 +570,7 @@ final class Typer(
       case heapVarWr@HeapVarWrite(heapVar, newValue) =>
         if (!heapVarsTypeStore.contains(heapVar)) {
           heapVar.getAnnotTypeOpt.foreach { annot =>
-            if (resolutionCtx.mayBeEffectOrCap(annot)) {
+            if (resolutionCtx.isCapabilityHoldingType(annot)) {
               er.reportError(s"captured variable $heapVar cannot have capability type $annot", heapVarWr.getPosition)
             }
             heapVarsTypeStore.saveType(heapVar, annot)
@@ -577,7 +582,7 @@ final class Typer(
             subtypingCtx.enforceIsSubtypeExpAct(newValue, newValType, expType, "heap-allocated variable assignment", currScope, heapVarWr.getPosition)
           case None =>
             val heapVarType = discardPredicateIfOnlyEqualities(newValType)
-            if (resolutionCtx.mayBeEffectOrCap(heapVarType)) {
+            if (resolutionCtx.isCapabilityHoldingType(heapVarType)) {
               er.reportError(s"type of captured variable $heapVar has been resolved to $heapVarType", heapVarWr.getPosition)
             }
             heapVarsTypeStore.saveType(heapVar, heapVarType)
@@ -634,18 +639,25 @@ final class Typer(
 
         val preType = dealiasingCtx.dealiasType(currScope.getCurrentTypeOf(inValue)).withTypeVarsExpanded
         val targetTypeOpt = typeCandidatesStore.getCandidates(inValue).headOption.map(h => dealiasingCtx.dealiasType(h.withTypeVarsExpanded).withTypeVarsExpanded)
+
+        def mkNonNullAssertion(nullatedType: Type, targetType: Type): Unit = {
+          if (subtypingCtx.isSubtype(NullType, targetType)) {
+            er.warn(s"!! was interpreted as a non-null assertion, but its target type $targetType is nullable as well", hybridCast.getPosition)
+          }
+          if (solver.canProveEquivalence(inValue, globalValuesCtx.nullVal)) {
+            er.warn(s"!! will always fail: ${proxyStore.developNearest(inValue)} is null", hybridCast.getPosition)
+          }
+          irModif {
+            hybridCast.setMode(AssertNonNull(nullatedType))
+          }
+          currScope.saveSmartcast(inValue, nullatedType)
+        }
+
         (preType, targetTypeOpt) match {
           case (preType@NullableType(nullatedType), Some(targetType)) if subtypingCtx.isSubtype(nullatedType, targetType) =>
-            if (subtypingCtx.isSubtype(NullType, targetType)) {
-              er.warn(s"!! was interpreted as a non-null assertion, but its target type $targetType is nullable as well", hybridCast.getPosition)
-            }
-            if (solver.canProveEquivalence(inValue, globalValuesCtx.nullVal)) {
-              er.warn(s"!! will always fail: ${proxyStore.developNearest(inValue)} is null", hybridCast.getPosition)
-            }
-            irModif {
-              hybridCast.setMode(AssertNonNull(nullatedType))
-            }
-            currScope.saveSmartcast(inValue, nullatedType)
+            mkNonNullAssertion(nullatedType, targetType)
+          case (preType@NullableType(nullatedType), None) =>
+            mkNonNullAssertion(nullatedType, nullatedType)
           case (preType, Some(targetType)) if subtypingCtx.isSubtype(preType, targetType) =>
             er.reportError(s"illegal use of !!: I did not find any predicate to enforce", hybridCast.getPosition)
           case (preType, Some(targetType)) =>
@@ -1255,7 +1267,7 @@ final class Typer(
   }
 
   private def forbidCapabilityTypeInField(fieldId: FunOrVarId, fieldType: Type, posOpt: Option[Position]): Unit = {
-    if (resolutionCtx.mayBeEffectOrCap(fieldType)) {
+    if (resolutionCtx.isCapabilityHoldingType(fieldType)) {
       er.reportError(s"field $fieldId has a capability type, which is forbidden", posOpt)
     }
   }
@@ -1647,6 +1659,12 @@ final class Typer(
     execEnvir.reportImpurity(msg, posOpt, er)
   }
 
+  private def errorMessagesForCapturedImpurities(scope: Scope, params: Set[IdValue], capturerDescr: String)(using TypeParamsContext): List[String] = for {
+    fv <- scope.freeVals.toList.filterNot(params.contains)
+    tpe = scope.getCurrentTypeOf(fv)
+    if resolutionCtx.isCapabilityHoldingType(tpe)
+  } yield s"$capturerDescr captures value ${proxyStore.developNearest(fv)} of capability type $tpe, which is forbidden"
+
   private def resolveFunSigAndCheckArgs(receiver: Formula, invkTarget: InvocationTarget, callTypeArgs: List[Type],
                                         callArgs: List[Formula], scope: Scope, returnTypeCandidates: Iterable[Type], posOpt: Option[Position])
                                        (using tParamsCtx: TypeParamsContext): (returnType: Type, instantiatedReceiverTypeArgs: List[Type], instantiatedFunTypeArgs: List[Type]) = {
@@ -1831,7 +1849,7 @@ final class Typer(
   }
 
   def checkTypeVarResolution(tpe: Type, upperBoundOpt: Option[Type], lowerBoundOpt: Option[Type], posOpt: Option[Position], typeVarId: Identifier)(using TypeParamsContext): Unit = {
-    if (resolutionCtx.mayBeEffectOrCap(tpe)) {
+    if (resolutionCtx.isCapabilityHoldingType(tpe)) {
       er.reportError(s"type variable $typeVarId has been resolved to effect type $tpe, which is forbidden", posOpt)
     }
     upperBoundOpt.foreach { upperBound =>
@@ -1952,6 +1970,9 @@ final class Typer(
       closureVal <- proxiesChain.find(p => closuresCollector.contains(p))
     } {
       val closureInfo@ClosureInfo(closureParams, closureBody, closureResultType, closureBranchingInfo, closureRequiresPurity, closureTypeParamsCtx) = closuresCollector.extract(closureVal).get
+      for (errorMsg <- errorMessagesForCapturedImpurities(closureBody, closureParams.map(_._1).toSet, "closure")(using closureTypeParamsCtx)) {
+        closureInfo.reportImpurity(errorMsg, closureBody.getPosition, er)
+      }
       val closureTyper = Typer(Some(closureInfo), dealiasingCtx, resolutionCtx, typeVarsCtx, subtypingCtx, meetJoin,
         proxyStore, typeCandidatesStore, heapVarsTypeStore, solver, typeSimplifier, absInt, globalValuesCtx, er, Some(closuresCollector))
       solver.onNewFrame {

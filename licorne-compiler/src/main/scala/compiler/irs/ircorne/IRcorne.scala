@@ -202,7 +202,7 @@ object IRcorne {
                                    body: Scope,
                                    effectId: TypeIdentifier,
                                    var typeArgs: List[Type],
-                                   args: List[NamedIdValue],
+                                   handlerParams: List[NamedIdValue],
                                    handler: Scope,
                                    bodyRes: IdValue,
                                    handlerRes: IdValue,

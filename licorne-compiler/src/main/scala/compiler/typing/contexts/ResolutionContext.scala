@@ -38,16 +38,16 @@ final case class ResolutionContext(program: Program)(using CompilationStep) {
     
   def resolveEffect(effectId: TypeIdentifier): Option[EffectSignature] = effects.get(effectId)
   
-  def mayBeEffectOrCap(tpe: Type): Boolean = tpe match {
+  def isCapabilityHoldingType(tpe: Type): Boolean = tpe match {
     case primitiveType: Types.PrimitiveType => false
     case Types.NamedType(typeName, typeArgs, args) => isEffect(typeName)
-    case Types.ClosureType(params, result, enforcedPure) => false
-    case Types.UnionType(types) => types.exists(mayBeEffectOrCap)
-    case Types.IntersectionType(types) => types.forall(mayBeEffectOrCap)
-    case Types.TernaryType(cond, left, right) => mayBeEffectOrCap(left) || mayBeEffectOrCap(right)
-    case Types.RefinedType(baseType, predicate) => mayBeEffectOrCap(baseType)
+    case Types.ClosureType(params, result, enforcedPure) => !enforcedPure
+    case Types.UnionType(types) => types.exists(isCapabilityHoldingType)
+    case Types.IntersectionType(types) => types.forall(isCapabilityHoldingType)
+    case Types.TernaryType(cond, left, right) => isCapabilityHoldingType(left) || isCapabilityHoldingType(right)
+    case Types.RefinedType(baseType, predicate) => isCapabilityHoldingType(baseType)
     case Types.IntRangeType(lowerBoundOpt, upperBoundOpt) => false
-    case Types.NullableType(nullatedType) => mayBeEffectOrCap(nullatedType)
+    case Types.NullableType(nullatedType) => isCapabilityHoldingType(nullatedType)
     case Types.CapabilityType(effectType) => true
     case tv: Types.TypeVariable => false
   }
