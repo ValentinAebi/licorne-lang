@@ -2,6 +2,7 @@ package compiler.backend
 
 import compiler.backend.Boxing.{boxDesc, unboxDesc}
 import compiler.backend.Erasure.getRuntimeType
+import compiler.backend.RuntimeTypes.*
 import compiler.gennames.FileExtensions
 import compiler.identifiers.{ConstructorFunId, FunOrVarId, TypeIdentifier}
 import compiler.ircornegen.ClosuresNamer
@@ -16,11 +17,10 @@ import compiler.lang.Types.{NamedType, NullableType, Type}
 import compiler.pipeline.CompilationStep.CodeGen
 import compiler.pipeline.{CompilationStep, CompilerStep}
 import compiler.program.Program
-import compiler.reporting.Errors.ErrorReporter
 import compiler.stdlib.StdLib
 import compiler.stdlib.StdLib.*
-import compiler.typing.{OverridesStore, SubtypingInfo}
 import compiler.typing.contexts.{DealiasingContext, ResolutionContext, TypeParamsContext}
+import compiler.typing.{OverridesStore, SubtypingInfo}
 import compiler.util.toJavaUtilList
 import compiler.valuesconversion.GlobalValuesContext
 
@@ -155,6 +155,9 @@ final class Backend(
             }
           case _ => ()
         }
+        if (tSig.id == StdLib.handlerEndSignalTypeId) {
+          cb.withSuperclass(CD_Throwable)
+        }
         generateInterfacesList(tSig.directSupertypes.map(_.typeName), cb)
       }
     )
@@ -274,7 +277,8 @@ final class Backend(
     cb.withMethod(INIT_NAME, mkConstrDesc(tSig), ClassFile.ACC_PUBLIC, mb => mb.withCode(cb => {
       allocateAndDeclare(sigScope.getLocalValuesContextUnsafe.getThisValue.get.asInstanceOf[NamedIdValue], cb, sigScope)
       cb.aload(cb.receiverSlot())
-      cb.invokespecial(CD_Object, INIT_NAME, MethodTypeDesc.of(CD_void))
+      val superClassDesc = if tSig.id == StdLib.handlerEndSignalTypeId then CD_Throwable else CD_Object
+      cb.invokespecial(superClassDesc, INIT_NAME, MethodTypeDesc.of(CD_void))
       for ((paramId, param) <- tSig.constructorParams) yield {
         allocateAndDeclare(param.value, cb, sigScope)
         param match {
@@ -617,8 +621,44 @@ final class Backend(
         cb.labelBinding(afterDisjLabel)
         cb.nop()
 
-      case IRcorne.TryWithHandler(capability, body, effectId, typeArgs, args, handler, variables) =>
-        ???
+      case twh@IRcorne.TryWithHandler(assigned, capability, body, effectId, typeArgs, args, handler, bodyRes, handlerRes, variables, handlerName) =>
+        val tConv = NonBoxingTypesConverter.fromAmbientDealiasingCtx
+        val handlerEndSignalDesc = tConv.descriptorFor(StdLib.handlerEndSignalTypeId)
+        val handlerSig = resolCtx.resolveEffect(effectId).get
+        val handlerParams = args.zip(handlerSig.params.values.map(_._1))
+        val freeVals = computeFreeVals(handler, handlerParams, currScope)
+        val retThrow = Return(handlerRes)
+        twh.getAstNodeOpt.foreach(retThrow.setAstNode)
+        handler.instructions.addOne(retThrow)
+        val closureClassDesc = generateClosureClass(handlerName, handlerParams, handler, freeVals, funGenCtx.rootEnclosingTypeName, closureIsHandler = true)
+        for (tvd@TryVarData(varId, reaching, joinedVal) <- variables) {
+          val (alreadyKnownVals, unknownVals) = (joinedVal :: reaching.map(_._1)).partition(funGenCtx.hasSlotFor)
+          assert(alreadyKnownVals.size <= 1, s"slot conflict for variable $varId")
+          alreadyKnownVals.headOption match {
+            case Some(alreadyKnownVal) =>
+              for (uv <- unknownVals) {
+                funGenCtx.coalesce(alreadyKnownVal, uv)
+              }
+            case None =>
+              val joinedKind = tConv.kindFor(dealiasedTypeOf(joinedVal, currScope))
+              val slot = funGenCtx.allocateSlot(joinedKind, joinedVal)
+              for ((rv, _) <- reaching) {
+                funGenCtx.coalesce(joinedVal, rv)
+              }
+          }
+        }
+        cb.trying(cb => {
+          instantiateAndInitializeClosure(closureClassDesc, freeVals, currScope, cb)
+          genValueStore(capability, body, cb)
+          generateScope(body, cb)
+          genValueLoad(bodyRes, currScope, cb)
+          ensureAssignable(dealiasedTypeOf(assigned, currScope), dealiasedTypeOf(bodyRes, body), cb)
+          genValueStore(assigned, currScope, cb)
+        }, _.catching(handlerEndSignalDesc, cb => {
+          cb.invokevirtual(handlerEndSignalDesc, StdLib.handlerResultValueAccessorFunId.stringId, MethodTypeDesc.of(CD_Object))
+          ensureAssignable(dealiasedTypeOf(assigned, currScope), NullableType(AnyType), cb)
+          genValueStore(assigned, currScope, cb)
+        }))
 
       case IRcorne.StaticTypeAssert(value, tpe) => ()
 
@@ -870,48 +910,17 @@ final class Backend(
         ensureAssignable(dealiasedTypeOf(assigned, currScope), funSig.retType, cb)
         genValueStore(assigned, currScope, cb)
 
-      case IRcorne.InvokeEffect(assigned, capability, args, varsnap) =>
-        ???
-
       case IRcorne.InvokeClosure(assigned, callee, closureTypingTarget, args) =>
-        genValueLoad(callee, currScope, cb)
-        cb.loadConstant(args.size)
-        val argsArraySlot = funGenCtx.allocateSlotOfSize(1)
-        cb.anewarray(CD_Object)
-        cb.dup()
-        cb.astore(argsArraySlot)
-        for ((arg, idx) <- args.zipWithIndex) {
-          cb.aload(argsArraySlot)
-          cb.loadConstant(idx)
-          genValueLoad(arg, currScope, cb)
-          if (typeKindOf(arg, currScope) != TypeKind.REFERENCE) {
-            val unboxedDesc = typeDescOf(arg, currScope)
-            val boxedDesc = boxDesc(unboxedDesc)
-            cb.invokestatic(boxedDesc, "valueOf", MethodTypeDesc.of(boxedDesc, unboxedDesc))
-          }
-          cb.aastore()
-        }
-        val assignedKind = typeKindOf(assigned, currScope)
-        val assignedUnboxedDesc = typeDescOf(assigned, currScope)
-        generateClosureCallWithOutUnboxIfNeeded(assignedKind, assignedUnboxedDesc, cb)
-        genValueStore(assigned, currScope, cb)
+        generateClosureCall(assigned, callee, args, currScope, cb)
+
+      case IRcorne.InvokeEffect(assigned, capability, args, varsnap) =>
+        generateClosureCall(assigned, capability, args, currScope, cb)
 
       case IRcorne.MkClosure(assigned, params, body, uniqueRetOpt, isPure, closureTypeName) =>
         val tConv = NonBoxingTypesConverter.fromAmbientDealiasingCtx
-        val paramsSet = params.map(_._1).toSet[IdValue]
-        val freeVals = SeqMap.from(
-          body.freeVals.toList.filterNot(paramsSet.contains)
-            .filterNot(_.isInstanceOf[UninterpretedConstIdValue])
-            .map(fv => fv -> getRuntimeType(dealiasedTypeOf(fv, currScope)))
-            .filter((idVal, tpe) => tpe != NothingType)
-        )
-        val closureClassDesc = generateClosureClass(closureTypeName, params, body, freeVals, funGenCtx.rootEnclosingTypeName)
-        cb.new_(closureClassDesc)
-        cb.dup()
-        for ((fv, tpe) <- freeVals) {
-          genValueLoad(fv, currScope, cb)
-        }
-        cb.invokespecial(closureClassDesc, INIT_NAME, MethodTypeDesc.of(CD_void, freeVals.map((_, tpe) => tConv.descriptorFor(tpe)).toSeq *))
+        val freeVals = computeFreeVals(body, params, currScope)
+        val closureClassDesc = generateClosureClass(closureTypeName, params, body, freeVals, funGenCtx.rootEnclosingTypeName, closureIsHandler = false)
+        instantiateAndInitializeClosure(closureClassDesc, freeVals, currScope, cb)
         genValueStore(assigned, currScope, cb)
 
       case IRcorne.MkHeapVar(assigned) =>
@@ -1018,6 +1027,17 @@ final class Backend(
             }
         }
 
+      case IRcorne.Return(retVal) if funGenCtx.closureInfoOpt.exists(_.isEffectHandler) =>
+        val tConv = NonBoxingTypesConverter.fromAmbientDealiasingCtx
+        val handlerEndSignalDesc = tConv.descriptorFor(StdLib.handlerEndSignalTypeId)
+        cb.new_(handlerEndSignalDesc)
+        cb.dup()
+        genValueLoad(retVal, currScope, cb)
+        ensureAssignable(NullableType(AnyType), dealiasedTypeOf(retVal, currScope), cb)
+        cb.invokespecial(handlerEndSignalDesc, INIT_NAME, MethodTypeDesc.of(CD_void, CD_Object))
+        cb.athrow()
+        throw TerminateScopeSignal
+
       case ret@IRcorne.Return(retVal) =>
         val tConv = NonBoxingTypesConverter.fromAmbientDealiasingCtx
         val retType = funGenCtx.expRetType
@@ -1029,7 +1049,11 @@ final class Backend(
         throw TerminateScopeSignal
 
       case IRcorne.Resume(resumeVal) =>
-        ???
+        assert(funGenCtx.closureInfoOpt.get.isEffectHandler)
+        genValueLoad(resumeVal, currScope, cb)
+        ensureAssignable(NullableType(AnyType), dealiasedTypeOf(resumeVal, currScope), cb)
+        cb.areturn()
+        throw TerminateScopeSignal
 
       case IRcorne.Panic(msg) =>
         cb.new_(assertionErrorDesc)
@@ -1049,6 +1073,46 @@ final class Backend(
         cb.athrow()
         throw TerminateScopeSignal
     }
+  }
+
+  private def generateClosureCall(assigned: IdValue, callee: IdValue, args: List[IdValue], currScope: Scope, cb: CodeBuilder)
+                                 (using funGenCtx: FunctionGenerationContext)
+                                 (using TypeParamsContext, DealiasingContext, GlobalValuesContext): Unit = {
+    genValueLoad(callee, currScope, cb)
+    cb.loadConstant(args.size)
+    val argsArraySlot = funGenCtx.allocateSlotOfSize(1)
+    cb.anewarray(CD_Object)
+    cb.dup()
+    cb.astore(argsArraySlot)
+    for ((arg, idx) <- args.zipWithIndex) {
+      cb.aload(argsArraySlot)
+      cb.loadConstant(idx)
+      genValueLoad(arg, currScope, cb)
+      if (typeKindOf(arg, currScope) != TypeKind.REFERENCE) {
+        val unboxedDesc = typeDescOf(arg, currScope)
+        val boxedDesc = boxDesc(unboxedDesc)
+        cb.invokestatic(boxedDesc, "valueOf", MethodTypeDesc.of(boxedDesc, unboxedDesc))
+      }
+      cb.aastore()
+    }
+    val assignedKind = typeKindOf(assigned, currScope)
+    val assignedUnboxedDesc = typeDescOf(assigned, currScope)
+    generateClosureCallWithOutUnboxIfNeeded(assignedKind, assignedUnboxedDesc, cb)
+    genValueStore(assigned, currScope, cb)
+  }
+
+  /**
+   * Leaves the produced closure on the stack
+   */
+  private def instantiateAndInitializeClosure(closureClassDesc: ClassDesc, freeVals: SeqMap[IdValue, Type], currScope: Scope, cb: CodeBuilder)
+                                             (using TypeParamsContext, FunctionGenerationContext, DealiasingContext, GlobalValuesContext): Unit = {
+    val tConv = NonBoxingTypesConverter.fromAmbientDealiasingCtx
+    cb.new_(closureClassDesc)
+    cb.dup()
+    for ((fv, tpe) <- freeVals) {
+      genValueLoad(fv, currScope, cb)
+    }
+    cb.invokespecial(closureClassDesc, INIT_NAME, MethodTypeDesc.of(CD_void, freeVals.map((_, tpe) => tConv.descriptorFor(tpe)).toSeq *))
   }
 
   private def generateClosureCallWithOutUnboxIfNeeded(assignedKind: TypeKind, assignedUnboxedDesc: ClassDesc, cb: CodeBuilder) = {
@@ -1072,7 +1136,8 @@ final class Backend(
     }
   }
 
-  private def generateClosureClass(closureTypeName: TypeIdentifier, params: List[(Formulas.NamedIdValue, Type)], body: Scope, freeVals: SeqMap[IdValue, Type], enclosingClassId: TypeIdentifier)
+  private def generateClosureClass(closureTypeName: TypeIdentifier, params: List[(Formulas.NamedIdValue, Type)], body: Scope,
+                                   freeVals: SeqMap[IdValue, Type], enclosingClassId: TypeIdentifier, closureIsHandler: Boolean)
                                   (using tpCtx: TypeParamsContext, dealiasingCtx: DealiasingContext, classHierarchyResolver: ClassHierarchyResolver,
                                    globalValsCtx: GlobalValuesContext, subtypingCtx: SimplifiedSubtypingContext, resolCtx: ResolutionContext): ClassDesc = {
     val tConv = NonBoxingTypesConverter.fromAmbientDealiasingCtx
@@ -1110,7 +1175,7 @@ final class Backend(
         })
 
         val runFunGenCtx = FunctionGenerationContext(globalValsCtx, tpCtx, isSyntheticAccessor = false, enclosingClassId, NullableType(AnyType), Some(
-          freeValFields.map { case (fldName, (fv, tpe)) => (fv, (fldName, tpe)) }, closureClassDesc
+          freeValFields.map { case (fldName, (fv, tpe)) => (fv, (fldName, tpe)) }, closureClassDesc, closureIsHandler
         ))
         clb.withMethod(closureFunName, MethodTypeDesc.of(CD_Object, CD_Object.arrayType()), ClassFile.ACC_PUBLIC, mb => {
           mb.withCode(cb => {
@@ -1143,6 +1208,17 @@ final class Backend(
       }
     )
     closureClassDesc
+  }
+
+  private def computeFreeVals(targetScope: Scope, params: List[(NamedIdValue, Type)], currScope: Scope)
+                             (using TypeParamsContext, DealiasingContext): SeqMap[IdValue, Type] = {
+    val paramsSet = params.map(_._1).toSet[IdValue]
+    SeqMap.from(
+      targetScope.freeVals.toList.filterNot(paramsSet.contains)
+        .filterNot(_.isInstanceOf[UninterpretedConstIdValue])
+        .map(fv => fv -> getRuntimeType(dealiasedTypeOf(fv, currScope)))
+        .filter((idVal, tpe) => tpe != NothingType)
+    )
   }
 
   private def mkFieldNameForFreeVal(fv: IdValue): String =
@@ -1185,7 +1261,7 @@ final class Backend(
             cb.loadLocal(kind, slot)
           } else {
             val tConv = NonBoxingTypesConverter.fromAmbientDealiasingCtx
-            val objId = globalValsCtx.getNameOfObject(idVal).get
+            val objId = globalValsCtx.getNameOfObject(idVal).getOrElse(throw AssertionError(s"$idVal is unknown"))
             val objDesc = tConv.descriptorFor(objId)
             cb.getstatic(objDesc, objectInstanceFieldName, objDesc)
           }
@@ -1305,14 +1381,6 @@ final class Backend(
       case _ =>
         funcGenCtx.getOrAllocSlot(typeKindOf(idVal, currScope), idVal)
     }
-  }
-
-  private def dealiasedTypeOf(idVal: IdValue, currScope: Scope)(using dealiasingCtx: DealiasingContext): Type =
-    dealiasingCtx.dealiasType(rawTypeOf(idVal, currScope).getOrElse(NothingType))
-
-  private def rawTypeOf(idVal: IdValue, currScope: Scope): Option[Type] = idVal match {
-    case idVal: HeapVarIdValue => Some(NamedType(StdLib.heapVarTypeId, List.empty, List.empty))
-    case _ => currScope.typeOfNoSmartcast(idVal)
   }
 
   private def typeDescOf(idVal: IdValue, currScope: Scope)(using TypeParamsContext, DealiasingContext): ClassDesc = {

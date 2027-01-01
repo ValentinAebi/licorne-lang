@@ -9,10 +9,17 @@ final class ClosuresNamer {
   private val closureNames = mutable.ListBuffer.empty[TypeIdentifier]
   private var nextUid = 0L
 
-  def mkName(packagePrefixes: List[String], closureOwnerDescr: String): TypeIdentifier = {
+  def mkClosureName(packagePrefixes: List[String], closureOwnerDescrOpt: Option[String]): TypeIdentifier =
+    mkName(packagePrefixes, closureOwnerDescrOpt, "Closure")
+    
+  def mkEffectHandlerName(packagePrefixes: List[String], closureOwnerDescrOpt: Option[String]): TypeIdentifier =
+    mkName(packagePrefixes, closureOwnerDescrOpt, "Handler")
+
+  private def mkName(packagePrefixes: List[String], closureOwnerDescrOpt: Option[String], classNamePrefix: String): TypeIdentifier = {
     val uid = nextUid
     nextUid += 1
-    val closureName = TypeIdentifier(packagePrefixes, "Closure$" + uid + "$" + closureOwnerDescr)
+    val closureOwnerDescr = closureOwnerDescrOpt.getOrElse("$$anonymous")
+    val closureName = TypeIdentifier(packagePrefixes, classNamePrefix + "$" + uid + "$" + closureOwnerDescr)
     closureNames.addOne(closureName)
     closureName
   }

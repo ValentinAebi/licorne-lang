@@ -1,0 +1,25 @@
+
+effect MyEffect(value: Int) -> Int
+
+object Main {
+
+    fun main(args: Array[String]) {
+        var t = 0
+        try |c| {
+            t = foo(c)
+            if (t > 0) {
+                t = do c(t)
+            }
+        } with MyEffect(ev) {
+            println("Handler: ev = " ++ str(ev))
+            resume ev + 1
+        }
+        println("t = " ++ str(t))
+    }
+
+    private fun foo(c: #MyEffect): Int {
+        val a = do c(11)
+        return 2*a
+    }
+
+}

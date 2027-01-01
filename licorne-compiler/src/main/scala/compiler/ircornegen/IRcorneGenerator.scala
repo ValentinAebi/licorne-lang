@@ -1296,7 +1296,6 @@ final class IRcorneGenerator(
         body.getLocalValuesContextUnsafe.saveNewLocal(capabilityId, capabilityVal, body, ReassigPermission.Val, None)
         val bodyResVal = currScope.newIntermediate("bodyres")
         val handlerResVal = currScope.newIntermediate("handlerres")
-        val tryResVal = currScope.newIntermediate("tryval")
         val varsAssignedInHandler = externalVarsAssignedIn(handlerTree)
         sendCapturedVariablesToHeap(varsAssignedInHandler, currScope, tryWithTree)
         val stackVarsAssignedInBody = externalVarsAssignedIn(bodyTree).diff(varsAssignedInHandler)
@@ -1309,18 +1308,17 @@ final class IRcorneGenerator(
         }
         generateIRExpr(handlerResVal, handlerTree, handler)
         val tryVariablesB = List.newBuilder[TryVarData]
-        val possibleTryResVals = List(bodyResVal).filter(_ => !body.hasExited) ++ List(handlerResVal).filter(_ => !handler.hasExited)
-        tryVariablesB.addOne(TryVarData(None, possibleTryResVals, List.empty, tryResVal))
         for (varId <- stackVarsAssignedInBody) {
           val vqr = body.getLocalValuesContextUnsafe.valueOf(varId)
           val joinedVal = currScope.newVar(varId, vqr.declOpt, Some("tryjoin"), tryWithTree.getPosition)
           vqr.toOption.foreach { valueAtEndOfBody =>
-            tryVariablesB.addOne(TryVarData(Some(varId), List.empty, List.empty, joinedVal))
+            tryVariablesB.addOne(TryVarData(varId, List.empty, joinedVal))
           }
           currScope.getLocalValuesContextUnsafe.remap(varId, joinedVal)
         }
-        currScope.saveInstr(TryWithHandler(capabilityVal, body, effectId, typeArgs, handlerArgs, handler, tryVariablesB.result()), tryWithTree)
-        Some(tryResVal)
+        val effectHandlerName = closuresNamer.mkEffectHandlerName(functionInfo.packagePrefix, functionInfo.funIdOpt.map(_.stringId))
+        currScope.saveInstr(TryWithHandler(resultVal, capabilityVal, body, effectId, typeArgs, handlerArgs, handler, bodyResVal, handlerResVal, tryVariablesB.result(), effectHandlerName), tryWithTree)
+        None
       case Asts.Sequence(stats, result) =>
         for (stat <- stats) {
           generateIR(stat, currScope, newScopeIfBlock = true)
@@ -1373,7 +1371,8 @@ final class IRcorneGenerator(
         generateIR(bodyTree, closureBodyScope, newScopeIfBlock = false)(using Option.when(isShorthandClosure)(paramValsAndTypes.head._1), currImplicitFields, retValCollector, FunctionInfo(functionInfo.packagePrefix, functionInfo.funIdOpt))
         val knownPure = closureBodyScope.isObviouslyPure
         val uniqueRetOpt = retValCollector.getUniqueRet
-        currScope.saveInstr(MkClosure(resultVal, paramValsAndTypes, closureBodyScope, uniqueRetOpt, knownPure, closuresNamer.mkName(functionInfo.packagePrefix, functionInfo.funIdOpt.map(_.stringId).getOrElse("$$anonymous"))), closureDefTree)
+        val closureName = closuresNamer.mkClosureName(functionInfo.packagePrefix, functionInfo.funIdOpt.map(_.stringId))
+        currScope.saveInstr(MkClosure(resultVal, paramValsAndTypes, closureBodyScope, uniqueRetOpt, knownPure, closureName), closureDefTree)
         uniqueRetOpt.flatMap { closureRetVal =>
           val closure = PureClosureValue(paramValsAndTypes.map(_._1), closureRetVal, resultVal)
           proxyStore.saveClosureProxy(resultVal, closure)

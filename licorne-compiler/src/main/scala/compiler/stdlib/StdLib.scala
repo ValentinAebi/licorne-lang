@@ -90,6 +90,11 @@ object StdLib {
   val heapVarTypeId: TypeIdentifier = TypeIdentifier(licorneClosuresPkgPrefix, "HeapVar")
   val heapVarGetFunId: FunOrVarId = NormalFunOrVarId("get")
   val heapVarSetFunId: FunOrVarId = NormalFunOrVarId("set")
+
+  // licorne.effects
+  val licorneEffectsPkgPrefix: List[String] = licornePkgPrefix :+ "effects"
+  val handlerEndSignalTypeId: TypeIdentifier = TypeIdentifier(licorneEffectsPkgPrefix, "HandlerEndSignal")
+  val handlerResultValueAccessorFunId: FunOrVarId = NormalFunOrVarId("resultValue")
   
   val equalsFunId: FunOrVarId = NormalFunOrVarId("equals")
   val hashCodeFunId: FunOrVarId = NormalFunOrVarId("hashCode")

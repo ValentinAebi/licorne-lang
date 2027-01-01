@@ -13,9 +13,8 @@ final case class InTryBody(variables: List[TryVarData]) extends TypingTryContext
   override def sendSnapshot(snapshot: Map[FunOrVarId, IdValue], getType: IdValue => Type): Unit = {
     for {
       tvd <- variables
-      varId <- tvd.varIdOpt
     } {
-      val idVal = snapshot.apply(varId)
+      val idVal = snapshot.apply(tvd.varId)
       tvd.addReaching(idVal, getType(idVal))
     }
   }

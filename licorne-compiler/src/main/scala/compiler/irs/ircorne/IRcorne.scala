@@ -122,30 +122,17 @@ object IRcorne {
     }
   }
 
-  final case class TryVarData(varIdOpt: Option[FunOrVarId], var reachingVals: List[IdValue], var reachingTypes: List[Type], joinedVal: IdValue) extends VarData {
-    // for debugging and IRcorne printing only
-    private var additionsHistory: List[IdValue | Type | (IdValue, Type)] = reachingVals ++ reachingTypes
+  final case class TryVarData(varId: FunOrVarId, var reaching: List[(IdValue, Type)], joinedVal: IdValue) extends VarData {
 
-    def getAdditionsHistory: String = additionsHistory.reverse.map {
-      case (idVal, tpe) => s"${IRLevelFormulaPrinter.prettyprint(idVal)}:$tpe"
-      case other => other.toString
-    }.mkString(", ")
-
-    def isTryResult: Boolean = varIdOpt.isEmpty
+    def getAdditionsHistory: String = reaching.reverse.map { (idVal, tpe) =>
+      s"${IRLevelFormulaPrinter.prettyprint(idVal)} : $tpe"
+    }.mkString(",")
 
     def addReaching(value: IdValue, tpe: Type): Unit = {
-      reachingVals = value :: reachingVals
-      reachingTypes = tpe :: reachingTypes
-      additionsHistory = (value, tpe) :: additionsHistory
+      reaching = (value, tpe) :: reaching
     }
 
-    override def toString: String = {
-      val varIdDescr = varIdOpt match {
-        case Some(varId) => s"$varId: "
-        case None => ""
-      }
-      s"$varIdDescr$joinedVal := phi{ $getAdditionsHistory }"
-    }
+    override def toString: String = s"$varId: $joinedVal := phi{ $getAdditionsHistory }"
   }
 
   sealed abstract class RealInstr extends Instr
@@ -210,15 +197,19 @@ object IRcorne {
   }
 
   final case class TryWithHandler(
+                                   assigned: IdValue,
                                    capability: IdValue,
                                    body: Scope,
                                    effectId: TypeIdentifier,
                                    var typeArgs: List[Type],
-                                   args: List[IdValue],
+                                   args: List[NamedIdValue],
                                    handler: Scope,
-                                   variables: List[TryVarData]
+                                   bodyRes: IdValue,
+                                   handlerRes: IdValue,
+                                   variables: List[TryVarData],
+                                   handlerName: TypeIdentifier
                                  ) extends ControlFlowInstr {
-    override def consumedVals: List[IdValue] = variables.flatMap(_.reachingVals)
+    override def consumedVals: List[IdValue] = bodyRes :: handlerRes :: variables.flatMap(_.reaching.map(_._1))
 
     override def producedVals: List[IdValue] = capability :: variables.map(_.joinedVal)
 
@@ -309,7 +300,7 @@ object IRcorne {
   final case class InvokeFunc(assigned: IdValue, receiver: IdValue, var func: InvocationTarget, var typeArgs: List[Type], args: List[IdValue], valuesSnapshot: Map[FunOrVarId, IdValue]) extends AssigningInstr, NoChildren {
     override def consumedVals: List[IdValue] = receiver :: args
   }
-  
+
   final case class InvokeEffect(assigned: IdValue, capability: IdValue, args: List[IdValue], valuesSnapshot: Map[FunOrVarId, IdValue]) extends AssigningInstr, NoChildren {
     override def consumedVals: List[IdValue] = capability :: args
   }

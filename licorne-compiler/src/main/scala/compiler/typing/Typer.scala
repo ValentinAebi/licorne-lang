@@ -1,6 +1,6 @@
 package compiler.typing
 
-import compiler.backend.Erasure
+import compiler.backend.{Erasure, NonBoxingTypesConverter, RuntimeTypes}
 import compiler.datastructures.Graph
 import compiler.ircornegen.FormulasCompilation.{ResolTargetsHandlingMode, convertFormulaToIR}
 import compiler.identifiers.*
@@ -325,7 +325,7 @@ final class Typer(
           currScope.markHasExited()
         }
 
-      case twh@TryWithHandler(capability, body, effectId, typeArgsRaw, args, handler, variables) =>
+      case twh@TryWithHandler(assigned, capability, body, effectId, typeArgsRaw, args, handler, bodyRes, handlerRes, variables, handlerName) =>
         val instTypeArgs = typeArgsRaw.map(instantiateType(_, None, currScope, twh.getPosition))
         irModif {
           twh.typeArgs = instTypeArgs
@@ -334,7 +334,7 @@ final class Typer(
         val bodyTryCtx = InTryBody(variables)
         typeScopeInstructions(body, branchInfo)(using bodyTryCtx)
         if (!body.hasExited) {
-          val valsSnapshot = body.getLocalValuesContextUnsafe.valuesSnapshot(variables.flatMap(_.varIdOpt))
+          val valsSnapshot = body.getLocalValuesContextUnsafe.valuesSnapshot(variables.map(_.varId))
           bodyTryCtx.sendSnapshot(valsSnapshot, body.getCurrentTypeOf)
         }
         val handlerHandlerCtx = resolutionCtx.resolveEffect(effectId) match {
@@ -354,21 +354,30 @@ final class Typer(
             HandlerContext.NotInHandler
         }
         typeScopeInstructions(handler, branchInfo)(using tryCtx, handlerHandlerCtx)
-        for (tvd@TryVarData(varIdOpt, reachingVals, reachingTypes, joinedVal) <- variables) {
-          assert(!tvd.isTryResult || reachingTypes.isEmpty)
-          val typesToJoin = if tvd.isTryResult then reachingVals.map(currScope.getCurrentTypeOf) else reachingTypes
+        for (tvd@TryVarData(varId, reaching, joinedVal) <- variables) {
+          val tConv = NonBoxingTypesConverter.fromAmbientDealiasingCtx
+          val possibleJvmSlotSizes =
+            reaching.map { (rv, _) =>
+              tConv.kindFor(RuntimeTypes.dealiasedTypeOf(rv, currScope)).slotSize()
+            }.filter(_ > 0).toSet
+          if (possibleJvmSlotSizes.size > 1) {
+            er.reportError(s"implementation restriction: variable $varId might reach the end of the try block with incompatible values on the JVM, please refactor the code", twh.getPosition)
+          }
+          val typesToJoin = reaching.map(_._2)
           for (tpe <- typesToJoin) {
             if (resolutionCtx.mayBeEffectOrCap(tpe)) {
-              val varDescr = varIdOpt match {
-                case Some(varId) => s"variable $varId"
-                case None => "try result value"
-              }
-              er.reportError(s"$varDescr might escape a capability outside try scope", twh.getPosition)
+              er.reportError(s"variable $varId might escape a capability outside try scope", twh.getPosition)
             }
           }
           val joinedType = meetJoin.computeJoin(typesToJoin)
           currScope.saveType(joinedVal, joinedType)
         }
+        val bodyResType = body.getCurrentTypeOf(bodyRes)
+        if (resolutionCtx.mayBeEffectOrCap(bodyResType)) {
+          er.reportError("try result value might leak a capability outside try scope", twh.getPosition)
+        }
+        val tryType = meetJoin.computeJoin(bodyResType, handler.getCurrentTypeOf(handlerRes))
+        currScope.saveType(assigned, tryType)
 
       case staticTypeAssert@StaticTypeAssert(value, rawType) =>
         val valueType = currScope.getCurrentTypeOf(value)
@@ -687,6 +696,11 @@ final class Typer(
         }
 
       case ret@Return(retVal) =>
+        handlerCtx match {
+          case HandlerContext.InHandler(expectedResumeType) =>
+            er.reportError(s"${Keyword.Return} is not allowed in an effect handler", ret.getPosition)
+          case HandlerContext.NotInHandler => ()
+        }
         executionEnvirOpt match {
           case Some(executionEnvir) =>
             val unitVal = currScope.getLocalValuesContextUnsafe.globalCtx.unitVal

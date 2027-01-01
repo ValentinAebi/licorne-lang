@@ -20,7 +20,7 @@ final class FunctionGenerationContext(
                                        val isSyntheticAccessor: Boolean,
                                        val rootEnclosingTypeName: TypeIdentifier,
                                        val expRetType: Type,
-                                       val closureInfoOpt: Option[(freeValFields: Map[IdValue, (String, Type)], closureClassDesc: ClassDesc)]
+                                       val closureInfoOpt: Option[(freeValFields: Map[IdValue, (String, Type)], closureClassDesc: ClassDesc, isEffectHandler: Boolean)]
                                      ) {
   private val slotsAssignment = mutable.Map.empty[IdValue, Int]
   private var nextFreeSlot = 0

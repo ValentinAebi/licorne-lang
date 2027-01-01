@@ -249,19 +249,19 @@ final class IRcornePrinter(
           }
         }
         pps.add("END IF")
-      case IRcorne.TryWithHandler(capability, body, effectId, typeArgs, args, handler, variables) =>
-        pps.add("TRY").indentln {
-          pps.add(s"body (with capability ${maybeTyped(capability, scope)}): ")
+      case IRcorne.TryWithHandler(assigned, capability, body, effectId, typeArgs, args, handler, bodyRes, handlerRes, variables, handlerName) =>
+        pps.add(s"${maybeTyped(assigned, scope)} := TRY").indentln {
+          pps.add(s"body (capability: ${maybeTyped(capability, scope)}, result: ${maybeTyped(bodyRes, scope)}): ")
           printScope(body)
           pps.newLine().add(s"effect: $effectId")
           printTypeArgsList(typeArgs)
           printArgsList(args)
-          pps.newLine().add("handler: ")
+          pps.newLine().add(s"handler<$handlerName> (result: $handlerRes): ")
           printScope(handler)
           pps.newLine()
           printVarData(variables){
-            case twd@TryVarData(varIdOpt, reachingVals, reachingTypes, joinedVal) =>
-              varIdOpt.map(_.toString + ": ").getOrElse("") ++ s"${maybeTyped(joinedVal, scope)} := phi{ ${twd.getAdditionsHistory} }"
+            case twd@TryVarData(varId, reaching, joinedVal) =>
+              s"$varId: ${maybeTyped(joinedVal, scope)} := phi{ ${twd.getAdditionsHistory} }"
           }
         }
         pps.add("END TRY")

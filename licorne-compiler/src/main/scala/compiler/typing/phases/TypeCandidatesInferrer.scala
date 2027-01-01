@@ -103,7 +103,11 @@ final class TypeCandidatesInferrer(
       }
       traverseScope(thenBr, currEnvir)
       traverseScope(elseBr, currEnvir)
-    case TryWithHandler(capability, body, effectId, typeArgs, args, handler, variables) => ()
+    case TryWithHandler(assigned, capability, body, effectId, typeArgs, args, handler, bodyRes, handlerRes, variables, handlerName) =>
+      for (cand <- typeCandidatesStore.getCandidates(assigned)) {
+        typeCandidatesStore.offerCandidate(bodyRes, cand)
+        typeCandidatesStore.offerCandidate(handlerRes, cand)
+      }
     case StaticTypeAssert(value, tpe) =>
       typeCandidatesStore.offerCandidate(value, tpe)
     case AssignVal(assigned, src) =>
