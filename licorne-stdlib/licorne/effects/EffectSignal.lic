@@ -1,3 +1,6 @@
 package licorne.effects
 
-class HandlerEndSignal(public resultValue: Any?)   // extends java.lang.Throwable
+class HandlerEndSignal(
+    public resultValue: Any?,
+    public disambiguator: String
+)   // extends java.lang.Throwable

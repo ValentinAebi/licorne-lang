@@ -95,6 +95,7 @@ object StdLib {
   val licorneEffectsPkgPrefix: List[String] = licornePkgPrefix :+ "effects"
   val handlerEndSignalTypeId: TypeIdentifier = TypeIdentifier(licorneEffectsPkgPrefix, "HandlerEndSignal")
   val handlerResultValueAccessorFunId: FunOrVarId = NormalFunOrVarId("resultValue")
+  val handlerDisambiguatorFunId: FunOrVarId = NormalFunOrVarId("disambiguator")
   
   val equalsFunId: FunOrVarId = NormalFunOrVarId("equals")
   val hashCodeFunId: FunOrVarId = NormalFunOrVarId("hashCode")

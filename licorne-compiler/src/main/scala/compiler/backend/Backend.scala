@@ -655,6 +655,14 @@ final class Backend(
           ensureAssignable(dealiasedTypeOf(assigned, currScope), dealiasedTypeOf(bodyRes, body), cb)
           genValueStore(assigned, currScope, cb)
         }, _.catching(handlerEndSignalDesc, cb => {
+          cb.dup()
+          cb.invokevirtual(handlerEndSignalDesc, StdLib.handlerDisambiguatorFunId.stringId, MethodTypeDesc.of(CD_String))
+          cb.ldc(cb.constantPool().stringEntry(handlerName.stringId))
+          cb.invokevirtual(CD_String, equalsFunId.stringId, MethodTypeDesc.of(CD_boolean, CD_Object))
+          val correctCodeLabel = cb.newLabel()
+          cb.ifne(correctCodeLabel)
+          cb.athrow()
+          cb.labelBinding(correctCodeLabel)
           cb.invokevirtual(handlerEndSignalDesc, StdLib.handlerResultValueAccessorFunId.stringId, MethodTypeDesc.of(CD_Object))
           ensureAssignable(dealiasedTypeOf(assigned, currScope), NullableType(AnyType), cb)
           genValueStore(assigned, currScope, cb)
@@ -1027,14 +1035,16 @@ final class Backend(
             }
         }
 
-      case IRcorne.Return(retVal) if funGenCtx.closureInfoOpt.exists(_.isEffectHandler) =>
+      case IRcorne.Return(retVal) if funGenCtx.closureInfoOpt.exists(_.disambiguationCodeIfHandler.isDefined) =>
         val tConv = NonBoxingTypesConverter.fromAmbientDealiasingCtx
         val handlerEndSignalDesc = tConv.descriptorFor(StdLib.handlerEndSignalTypeId)
+        val disambiguationCode = funGenCtx.closureInfoOpt.get.disambiguationCodeIfHandler.get
         cb.new_(handlerEndSignalDesc)
         cb.dup()
         genValueLoad(retVal, currScope, cb)
         ensureAssignable(NullableType(AnyType), dealiasedTypeOf(retVal, currScope), cb)
-        cb.invokespecial(handlerEndSignalDesc, INIT_NAME, MethodTypeDesc.of(CD_void, CD_Object))
+        cb.ldc(cb.constantPool().stringEntry(disambiguationCode))
+        cb.invokespecial(handlerEndSignalDesc, INIT_NAME, MethodTypeDesc.of(CD_void, CD_Object, CD_String))
         cb.athrow()
         throw TerminateScopeSignal
 
@@ -1049,7 +1059,7 @@ final class Backend(
         throw TerminateScopeSignal
 
       case IRcorne.Resume(resumeVal) =>
-        assert(funGenCtx.closureInfoOpt.get.isEffectHandler)
+        assert(funGenCtx.closureInfoOpt.get.disambiguationCodeIfHandler.isDefined)
         genValueLoad(resumeVal, currScope, cb)
         ensureAssignable(NullableType(AnyType), dealiasedTypeOf(resumeVal, currScope), cb)
         cb.areturn()
@@ -1175,7 +1185,7 @@ final class Backend(
         })
 
         val runFunGenCtx = FunctionGenerationContext(globalValsCtx, tpCtx, isSyntheticAccessor = false, enclosingClassId, NullableType(AnyType), Some(
-          freeValFields.map { case (fldName, (fv, tpe)) => (fv, (fldName, tpe)) }, closureClassDesc, closureIsHandler
+          freeValFields.map { case (fldName, (fv, tpe)) => (fv, (fldName, tpe)) }, closureClassDesc, Option.when(closureIsHandler)(closureTypeName.stringId)
         ))
         clb.withMethod(closureFunName, MethodTypeDesc.of(CD_Object, CD_Object.arrayType()), ClassFile.ACC_PUBLIC, mb => {
           mb.withCode(cb => {
