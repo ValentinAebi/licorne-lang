@@ -1343,8 +1343,10 @@ final class IRcorneGenerator(
         reportError(s"illegal type for dynamic type test: $tpe", castTree.getPosition)
         None
       case hybridcast@Asts.HybridCast(castExpr) =>
-        generateIRExpr(resultVal, castExpr, currScope)
-        currScope.saveInstr(HybridCast(resultVal), hybridcast)
+        val castVal = currScope.newIntermediate("hcastval")
+        generateIRExpr(castVal, castExpr, currScope)
+        currScope.saveInstr(HybridCast(castVal), hybridcast)
+        currScope.saveInstr(AssignVal(resultVal, castVal), hybridcast)
         None
       case ascriptionTree@Asts.TypeAscription(ascribedExpr, typeTree) =>
         val proxy = generateIRExpr(resultVal, ascribedExpr, currScope)
