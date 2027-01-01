@@ -103,10 +103,18 @@ final class TypeCandidatesInferrer(
       }
       traverseScope(thenBr, currEnvir)
       traverseScope(elseBr, currEnvir)
-    case TryWithHandler(assigned, capability, body, effectId, typeArgs, args, handler, bodyRes, handlerRes, variables, handlerName) =>
+    case twh@TryWithHandler(assigned, capability, body, effectId, typeArgs, handlerParams, handler, bodyRes, handlerRes, variables, handlerName) =>
       for (cand <- typeCandidatesStore.getCandidates(assigned)) {
         typeCandidatesStore.offerCandidate(bodyRes, cand)
         typeCandidatesStore.offerCandidate(handlerRes, cand)
+      }
+      traverseInstr(body, currEnvir)
+      resolutionCtx.resolveEffect(effectId) match {
+        case Some(effectSig) =>
+          val typedHandlerParams = handlerParams.zip(effectSig.params.values.map(_._1))
+          val handlerInfo = ClosureInfo(typedHandlerParams, handler, tmpTypeVarsCtx.newTypeVariable(NormalFunOrVarId(handlerRes.toString), None, None, typeParamsCtx, twh.getPosition), BranchingInfo.empty, requiredPureFromDefSite = false, TypeParamsContext.empty /* TODO check this */)
+          traverseInstr(handler, handlerInfo)
+        case None => ()
       }
     case StaticTypeAssert(value, tpe) =>
       typeCandidatesStore.offerCandidate(value, tpe)
